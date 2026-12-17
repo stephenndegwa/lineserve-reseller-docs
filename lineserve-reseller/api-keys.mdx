@@ -1,0 +1,87 @@
+---
+title: "API keys"
+description: "Create, restrict, rotate and revoke the keys your WHMCS uses to talk to Lineserve."
+---
+
+Your WHMCS signs every request with an API key. A key has two parts:
+
+| Part | Looks like | Where it goes in WHMCS |
+|---|---|---|
+| **Key id** | `lsk_` followed by 24 characters | Server **Username** |
+| **Secret** | `lss_` followed by 64 characters | Server **Password** |
+
+The secret is shown **once**, when you create or rotate the key. Lineserve can't show it again or send it to you. If you lose it, rotate the key.
+
+## Before you start
+
+- You must be the account owner.
+- Two-step verification must be on for your login. Without it the **Create key** button is greyed out.
+
+## Create a key
+
+<Steps>
+  <Step title="Open the API keys tab">
+    Go to **Services > Reseller API** and click **2. API keys**. The tab shows how many of your 5 keys are in use.
+  </Step>
+  <Step title="Fill in the form">
+    Click **Create key** and fill in:
+
+    - **Label**: a name you will recognise, such as `whmcs-production`. Up to 100 characters.
+    - **Scope**: **Full** to order and manage servers, or **Read** for the catalogue and status only. Your WHMCS needs **Full**.
+    - **IP allowlist**: your WHMCS server's public IP address. One entry per line, IPv4 or IPv6, prefixes allowed (for example `203.0.113.10` for your WHMCS server's IP address). Up to 20 entries.
+
+    <Frame caption="Creating a key">
+      <img src="/images/reseller/client-area-create-key.png" alt="The Create key form on the API keys tab, with fields for label, scope (Full or Read) and IP allowlist" />
+    </Frame>
+  </Step>
+  <Step title="Copy the key id and secret">
+    Click **Create key**. A yellow box at the top of the page shows the key id and the secret, each with a copy button. Paste both into your WHMCS server entry now. See [Add the server](/lineserve-reseller/add-server).
+
+    <Frame caption="The new key, shown once (values blurred here)">
+      <img src="/images/reseller/client-area-new-secret.png" alt="A yellow box headed Copy your new key now, with the key id labelled WHMCS server Username and the secret labelled WHMCS server Password, each with a copy button" />
+    </Frame>
+  </Step>
+</Steps>
+
+<Warning>
+Always set an IP allowlist on a Full key. A key with no allowlist works from any address, so anyone who gets hold of it can order servers on your credit. The keys tab marks such a key with an amber dot and a warning.
+</Warning>
+
+<Frame caption="The API keys tab">
+  <img src="/images/reseller/client-area-keys.png" alt="The API keys tab listing keys with their hint, scope, label, IP allowlist, status and created and last-used dates, and Edit, Rotate and Revoke actions" />
+</Frame>
+
+## Edit a key
+
+Click **Edit** to change the label or the IP allowlist. Leave the allowlist empty to allow any address (not recommended for a Full key). The scope can't be changed: create a new key instead.
+
+If your WHMCS server moves to a new IP address, add the new address **before** the move, then remove the old one. Otherwise every call fails with `forbidden`.
+
+## Rotate a key
+
+Click **Rotate** to replace a key with a new key id and secret. The label, scope and allowlist carry over. **The old key stops working immediately**, so put the new key id and secret into your WHMCS server settings straight away.
+
+Rotate a key when someone who knew the secret leaves, when you think it may have leaked, or as routine hygiene.
+
+## Revoke a key
+
+Click **Revoke** to switch a key off for good. Revoked keys stay in the list, marked **Revoked** with the date, so you keep a record.
+
+## Rules
+
+| Rule | Detail |
+|---|---|
+| Active keys | Up to 5 per account. Revoke one to make room. |
+| Key changes | Up to 10 creates, edits, rotations or revocations per hour |
+| Email | Lineserve emails your account after every key change, naming the change, the key and the IP address it came from |
+| Frozen keys | A frozen key can't be edited or rotated, and you can't create a new key while one is frozen. You can still revoke it. Contact support to unfreeze it. |
+
+If you get an email about a key change you didn't make, revoke the key and [contact support](https://cloud.lineserve.net/submitticket.php) at once.
+
+## Why a key gets frozen
+
+Lineserve freezes a key automatically after **3 forbidden requests in 10 minutes** (for example, a call from an address outside the allowlist, or a `read` key trying to order). Going over a limit doesn't count. This stops a leaked or misbehaving key quickly. A frozen key answers `key_frozen` to every call until Lineserve support unfreezes it. See [Limits](/lineserve-reseller/limits).
+
+## One key per WHMCS
+
+Use a separate key for each WHMCS install, and for any script or test tool. Then you can revoke one without breaking the others, and the **API activity** tab shows which one made each call.

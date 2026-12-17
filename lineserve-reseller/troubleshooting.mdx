@@ -1,0 +1,89 @@
+---
+title: "Troubleshooting"
+description: "Error codes from the Lineserve module and API, and what to do about each one."
+---
+
+Every request and response is in your WHMCS **Utilities > Logs > Module Log**, with passwords and the secret removed. Look there first. Turn module logging on under **Utilities > Logs > Module Log > Enable Debug Logging** if it is off.
+
+The **API activity** tab on the Lineserve Reseller API page shows the same calls from our side: time, endpoint, source IP and result.
+
+<Frame caption="The API activity tab">
+  <img src="/images/reseller/client-area-activity.png" alt="The API activity tab listing the last 50 requests with time in UTC, method and endpoint, source IP address, and an OK or error status for each" />
+</Frame>
+
+## Test Connection fails
+
+**Test Connection** reads your account with the key. Work through these in order:
+
+<Steps>
+  <Step title="Check the error code">
+    The message names the code. Find it in the table below.
+  </Step>
+  <Step title="Check the fields">
+    Username = the key id (`lsk_…`), Password = the secret (`lss_…`), Access Hash = `https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php`, Secure ticked. Watch for spaces copied at the start or end.
+  </Step>
+  <Step title="Check the allowlist">
+    Find your WHMCS server's real outgoing IP address (for example, `curl -4 https://ifconfig.me` and `curl -6 https://ifconfig.me` from the server). Both must be on the key's IP allowlist if your server uses both IPv4 and IPv6.
+  </Step>
+  <Step title="Check the clock">
+    Run `date -u` on the WHMCS server. It must be within 5 minutes of the real time.
+  </Step>
+  <Step title="Check outbound HTTPS">
+    From the WHMCS server, `curl -I https://cloud.lineserve.net` must connect. A firewall that blocks outbound 443 gives a transport error, not an API code.
+  </Step>
+</Steps>
+
+## Error codes
+
+| Code | HTTP | Meaning | What to do |
+|---|---|---|---|
+| `auth_failed` | 401 | Key id or secret is wrong, or the key was revoked or rotated | Paste both again into the server entry. If you rotated the key, use the new pair. |
+| `stale_timestamp` | 401 | Your server clock is more than 5 minutes off | Turn on NTP on the WHMCS server. |
+| `replay` | 401 | The same signed request arrived twice | Try the action again. It is harmless. |
+| `forbidden` | 403 | The key is Read-only, or the call came from an address that isn't on the key's allowlist | Use a Full key. Add your WHMCS server's address to the allowlist. |
+| `key_frozen` | 403 | The key was frozen after repeated refusals | [Contact support](https://cloud.lineserve.net/submitticket.php). Then find out what was refused (Module Log, API activity) before you retry. |
+| `not_found` | 404 | No such service on your account | Check the Lineserve service id on the service's admin page. Services on another account also answer `not_found`. |
+| `insufficient_credit` | 402 | Your credit doesn't cover this order | [Add funds](/lineserve-reseller/billing-credit-and-renewals#add-funds), then press **Create** again. |
+| `idempotency_conflict` | 409 | The first Create is still running, or another order used the same key | Wait a few minutes and press **Create** again. The module links the earlier server if it exists. |
+| `invalid_state` | 409 | The action doesn't fit the service's state | For example, unsuspending a server Lineserve suspended, or acting on a cancelled one. Press **Sync status** to see the real state. |
+| `limit_exceeded` | 429 | A rate or spend limit was hit | Wait for the time in the message, or ask for a higher limit. Don't retry in a loop: see [Limits](/lineserve-reseller/limits). |
+| `unavailable` | 503 | The API is briefly unavailable | Try again in a few minutes. |
+| `invalid_request` | 400 | The request was malformed | Usually a module bug or a hand-made call. Send us the Module Log entry. |
+| `bad_response` | – | The module got an answer it doesn't trust | Nothing was saved. Send us the Module Log entry. |
+
+## IP addresses not filled in yet
+
+Create returns before the build finishes, so a new service has no IP address for the first few minutes.
+
+- **Wait a few minutes**, then press **Sync status** on the service's admin page.
+- **Check the WHMCS cron** runs every 5 minutes (**Utilities > System > Automation Status**). The module fills in IPs from the cron, up to 10 services per run, for 7 days after Create.
+- **Check the Lineserve status fields** on the service. If the build shows **failed**, Lineserve has been alerted. [Open a ticket](https://cloud.lineserve.net/submitticket.php) for an update.
+- **Older than 7 days** and still no IP: press **Sync status**. The cron stops checking a service after 7 days.
+
+## Create says "not in the Lineserve catalogue"
+
+The plan, location or OS on the product, or in its configurable options, doesn't match a catalogue id. Open the product's **Module Settings** and pick again from the lists. For configurable options, check the sub-option names start with a valid code or id, for example `NBO2|Nairobi, Kenya` or `ubuntu-24.04|Ubuntu 24.04 LTS`.
+
+## Create says the OS "does not fit" the plan
+
+The OS is Linux and the plan is Windows, or the reverse. Give Linux and Windows products separate OS option groups. See [Create products](/lineserve-reseller/create-products#let-customers-choose-the-location-or-os).
+
+## Create says "Windows is not available"
+
+The customer chose Windows in a Linux-only location, for now Dar es Salaam (`DAR1`). Change the location or the OS on the service, then press **Create**.
+
+## Create refuses the billing cycle
+
+Lineserve sells Monthly, Quarterly, Semi-Annually and Annually only. Change the service's billing cycle, or remove other cycles from the product's pricing.
+
+## "This service is not linked to a Lineserve service"
+
+The service has no Lineserve service id, so the module won't act on it. Run **Create**, or, for recovery, enter the id in **Link to existing Lineserve service id** on the service's admin page. See [Orders and provisioning](/lineserve-reseller/orders-and-provisioning#linking-a-service-by-hand).
+
+## Unsuspend fails
+
+If Lineserve suspended the server (overdue Lineserve invoice or abuse), you can't lift it from WHMCS. Pay the invoice or contact support. See [Suspend and cancel](/lineserve-reseller/suspend-and-cancel).
+
+## Still stuck
+
+Open a [support ticket](https://cloud.lineserve.net/submitticket.php) with the WHMCS service id, the Lineserve service id, the time of the problem and the Module Log entry. Never send us your secret.

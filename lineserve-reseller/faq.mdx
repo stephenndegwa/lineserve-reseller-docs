@@ -1,0 +1,58 @@
+---
+title: "FAQ"
+description: "Short answers to common questions from Lineserve resellers."
+---
+
+<AccordionGroup>
+  <Accordion title="Do my customers know they are on Lineserve?">
+    Not from us. Your customers deal only with you. They never become Lineserve clients, and Lineserve never emails them.
+  </Accordion>
+  <Accordion title="How fast are servers ready?">
+    A few minutes after your customer pays. Create returns in seconds; the IP addresses appear on the service when the build finishes.
+  </Accordion>
+  <Accordion title="Which locations can I sell?">
+    Nairobi, Kenya (`NBO2`), Lagos, Nigeria (`LOS1`) and Dar es Salaam, Tanzania (`DAR1`). Windows is sold in Nairobi and Lagos; Dar es Salaam is Linux only for now.
+  </Accordion>
+  <Accordion title="Which operating systems?">
+    Linux plans offer Ubuntu (24.04, 22.04, 26.04), Debian (12, 13), AlmaLinux, Rocky Linux and others. Windows plans offer Windows Server 2022. The **Operating System** list in your product's Module Settings always shows the current catalogue.
+  </Accordion>
+  <Accordion title="What does it cost me?">
+    The Lineserve price less your reseller discount: 10% from approval, 15% once you spend US$500 a month, 20% at US$1,500 a month. You set your own retail prices.
+  </Accordion>
+  <Accordion title="Can I pay after the order, or be invoiced monthly?">
+    No. Orders through the API are paid from prepaid credit only. If your credit is short, the order is refused and nothing is charged.
+  </Accordion>
+  <Accordion title="What happens if an order fails?">
+    It is cancelled and its credit returned to your balance. If a build fails after the order is accepted, our team is alerted and picks it up.
+  </Accordion>
+  <Accordion title="Can I sell custom specs?">
+    Not through the module yet. Version 1 sells the catalogue plans only: Linux and Windows VPS at 2, 4, 8 and 16 GB.
+  </Accordion>
+  <Accordion title="Can customers upgrade, reinstall or open a console?">
+    Not through the module yet. Open a [support ticket](https://cloud.lineserve.net/submitticket.php) with the Lineserve service id.
+  </Accordion>
+  <Accordion title="Does Terminate delete the server?">
+    No. Terminate stops the server and cancels it at the end of its billing period. Lineserve deletes it later. The API never deletes a server straight away.
+  </Accordion>
+  <Accordion title="Can I choose the server's password?">
+    No. Lineserve generates the first password and every reset. The module saves it on the WHMCS service.
+  </Accordion>
+  <Accordion title="Can I use more than one WHMCS?">
+    Yes. Create a separate API key for each WHMCS install. You can have up to 5 active keys.
+  </Accordion>
+  <Accordion title="Can I build my own integration instead of WHMCS?">
+    Yes. The module uses a documented HTTPS API. See the [API reference](/lineserve-reseller/api/introduction).
+  </Accordion>
+  <Accordion title="What uptime do you commit to?">
+    A 99.9% uptime SLA. See [lineserve.net/legal/sla](https://lineserve.net/legal/sla).
+  </Accordion>
+  <Accordion title="Who handles abuse reports?">
+    You do, for your customers' servers. Lineserve sends you the report, and you act on it within 24 hours. A server whose report isn't dealt with is suspended.
+  </Accordion>
+  <Accordion title="Can I raise my limits?">
+    Yes, on request. Open a [support ticket](https://cloud.lineserve.net/submitticket.php) saying which limit and why. See [Limits](/lineserve-reseller/limits).
+  </Accordion>
+  <Accordion title="Where do I get help?">
+    Open a [support ticket](https://cloud.lineserve.net/submitticket.php) from your Lineserve client area. Include the WHMCS and Lineserve service ids and the Module Log entry, never your secret.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,80 @@
+---
+title: "Security"
+description: "How the Lineserve module and API protect your account, and what you should do on your side."
+---
+
+Your WHMCS runs on a server you manage, connected to the internet. Lineserve designs the reseller API on the assumption that a key may leak one day, and keeps the damage small if it does.
+
+## What a key can do
+
+A key acts only on **your own Lineserve account**, and can do no more than you could do yourself in the client area:
+
+- order catalogue plans, paid from your prepaid credit and bounded by your [limits](/lineserve-reseller/limits)
+- read status and IP addresses, and run power, password, suspend and cancel actions on your servers
+
+It can't delete a server, touch another account's servers, order without credit, or order anything outside the catalogue. A request for a service that isn't yours answers `not_found`, the same as one that doesn't exist.
+
+## How requests are protected
+
+- **Signed requests.** Every request carries an HMAC-SHA256 signature over the method, path, timestamp, a one-time nonce and the body. The secret itself is never sent with a request.
+- **No replays.** A request more than 5 minutes old is refused, and each nonce is accepted only once.
+- **HTTPS only.** The module always verifies the TLS certificate and host, uses TLS 1.2 or newer, and never follows redirects.
+- **Idempotent orders.** Each order carries an idempotency key, so a retry can't order twice.
+- **Brute force.** 10 failed calls a minute from one address or for one key id block it for 15 minutes.
+- **Automatic freeze.** 3 forbidden calls in 10 minutes (for example from an address outside the allowlist) freeze the key until support unfreezes it.
+
+## How your key is stored
+
+- **In Lineserve**: the secret is stored encrypted, never in clear. It is shown once, when you create or rotate the key, and is never emailed or logged.
+- **In your WHMCS**: the secret sits in the server entry's password field, which WHMCS encrypts. The module stores nothing else secret.
+- **In logs**: the module removes passwords and the secret from the WHMCS Module Log.
+
+## Passwords
+
+Each server's first password is returned once, in the answer to Create, and saved on your WHMCS service. A password reset works the same way. Lineserve doesn't log passwords.
+
+## Your customers' data
+
+Your customers never become Lineserve clients. Lineserve stores only each server's hostname and your reference (your WHMCS service id). Their names and email addresses never reach us.
+
+## The module code
+
+- Plain PHP, no ionCube, nothing downloaded at install time. Read it before you install.
+- Published with a SHA-256 checksum on the Connect tab. Check it before installing.
+- Every field from the API is checked (types, IP formats, ids, allowed values) before it is stored or shown. Anything unexpected is refused, not repaired.
+- Client area output is escaped, buttons post with the WHMCS CSRF token, and the template has no JavaScript.
+- 10-second connect and 20-second total timeouts; answers over 1 MB are dropped.
+
+## Your checklist
+
+<Steps>
+  <Step title="Two-step verification">
+    Keep two-step verification on for the owner login of your Lineserve account. It is required to change keys.
+  </Step>
+  <Step title="IP allowlist on every Full key">
+    Allow only your WHMCS server's address. A leaked key is then useless from anywhere else.
+  </Step>
+  <Step title="One key per WHMCS">
+    Use a separate key for each WHMCS install and each script. Revoke keys you no longer use.
+  </Step>
+  <Step title="Watch the emails">
+    Lineserve emails you after every key change. If you didn't make the change, revoke the key and contact support at once.
+  </Step>
+  <Step title="Rotate when people change">
+    Rotate a key when someone who had access to your WHMCS admin or server leaves.
+  </Step>
+  <Step title="Keep WHMCS patched">
+    Your WHMCS holds the key. Keep WHMCS, PHP and the server up to date, and limit who has admin access.
+  </Step>
+</Steps>
+
+## If you think a key has leaked
+
+1. **Revoke or rotate it** on the API keys tab. It stops working immediately.
+2. If you rotated it, put the new key id and secret into your WHMCS server entry.
+3. Check the **API activity** tab and your servers list for anything you didn't do.
+4. [Contact support](https://cloud.lineserve.net/submitticket.php) with what you found.
+
+## Abuse
+
+You are responsible for how your customers use their servers. When Lineserve receives an abuse report about one of your servers, we send it to you, and you must act on it **within 24 hours**. If a report isn't dealt with, Lineserve suspends the server.

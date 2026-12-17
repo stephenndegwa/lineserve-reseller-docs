@@ -1,0 +1,228 @@
+---
+title: "PHP sample"
+sidebarTitle: "PHP"
+description: "A complete PHP client: signing, idempotency and error handling."
+---
+
+A small client you can copy into your project. It signs every request, makes a fresh nonce and timestamp for each call, sends the `Idempotency-Key` on POST, and turns API errors into one exception type.
+
+**Requirements:** PHP 8.1 or newer with the `openssl` and `json` extensions (both standard). It uses PHP's built-in HTTPS streams, so it needs no curl extension and no Composer packages.
+
+## Check the signing first
+
+The file has a self-test that checks the signing code against the [test vectors](/lineserve-reseller/api/authentication#test-vectors). It makes no network calls.
+
+```bash
+php lineserve.php --self-test
+```
+
+```text
+vector 1: ok
+vector 2: ok
+```
+
+## Run it
+
+Set your key in the environment, never in the file:
+
+```bash
+LINESERVE_KEY_ID=lsk_... LINESERVE_SECRET=lss_... php lineserve.php
+```
+
+Run as a script, it shows your account and then **orders a real server**, paying from your credit. Edit the order at the bottom of the file first, or use it as a library.
+
+## Use it as a library
+
+```php
+require 'lineserve.php';
+
+$api = new LineserveClient(getenv('LINESERVE_KEY_ID'), getenv('LINESERVE_SECRET'));
+
+$catalog = $api->catalog();
+$service = $api->service(812);
+$page2 = $api->services(2);
+
+// Always store the idempotency key with your order before sending.
+$key = LineserveClient::newIdempotencyKey();
+$result = $api->createService([
+    'plan_id' => 'linux-2gb', 'location' => 'NBO2', 'os_id' => 'ubuntu-24.04',
+    'cycle' => 'monthly', 'hostname' => 'web1.example.com', 'reference' => 'order-1042',
+], $key);
+$password = $result['password'];          // shown once: save it now
+
+$reset = $api->action(812, 'reset_password', LineserveClient::newIdempotencyKey());
+```
+
+## Handling errors
+
+The client raises one error type with the API `code`, the HTTP status and `Retry-After`. Decide on the code:
+
+| `code` | What your code should do |
+|---|---|
+| `network`, `unavailable` | Retry the same request with the **same** Idempotency-Key, with back-off. |
+| `limit_exceeded` | Wait `Retry-After` seconds, then retry with the **same** key. Retrying sooner is refused again. |
+| `insufficient_credit` | Stop. Top up, then send the order with a **new** key. |
+| `idempotency_conflict` | Stop. Look the service up by `reference` ([how](/lineserve-reseller/api/idempotency#when-a-create-ends-in-409-idempotency_conflict)). |
+| `invalid_request`, `invalid_state`, `not_found` | Stop. Fix the request or read the service first. A new attempt needs a **new** key. |
+| `auth_failed`, `stale_timestamp`, `forbidden`, `key_frozen` | Stop and alert a person. Retrying makes it worse. |
+| `replay` | Retry once; the client makes a new nonce for every call. |
+
+See [Errors](/lineserve-reseller/api/errors) for every code.
+
+## The client
+
+```php lineserve.php
+<?php
+/**
+ * Lineserve reseller API client (PHP 8.1+, no extensions beyond openssl and json).
+ *
+ *   LINESERVE_KEY_ID=lsk_... LINESERVE_SECRET=lss_... php lineserve.php
+ *   php lineserve.php --self-test     checks the signing code against the published test vectors (no network)
+ */
+
+declare(strict_types=1);
+
+final class LineserveError extends RuntimeException
+{
+    public function __construct(
+        public readonly string $errorCode,   // API error code, or "network" / "bad_response"
+        string $message,
+        public readonly int $httpStatus = 0,
+        public readonly ?int $retryAfter = null,
+    ) {
+        parent::__construct($message);
+    }
+}
+
+final class LineserveClient
+{
+    public const BASE_URL = 'https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php';
+
+    public function __construct(
+        private string $keyId,
+        private string $secret,
+        private string $baseUrl = self::BASE_URL,
+    ) {
+        if (!preg_match('/^lsk_[0-9a-f]{24}$/', $keyId) || !preg_match('/^lss_[0-9a-f]{64}$/', $secret)) {
+            throw new InvalidArgumentException('Malformed key id or secret.');
+        }
+    }
+
+    /** hex(HMAC-SHA256(secret, METHOD\nPATH\nTIMESTAMP\nNONCE\nhex(SHA256(body)))) */
+    public static function sign(string $secret, string $method, string $path, string $timestamp, string $nonce, string $body): string
+    {
+        $toSign = strtoupper($method) . "\n" . $path . "\n" . $timestamp . "\n" . $nonce . "\n" . hash('sha256', $body);
+        return hash_hmac('sha256', $toSign, $secret);   // the key is the whole secret, lss_ prefix included
+    }
+
+    public static function newIdempotencyKey(): string
+    {
+        return 'idem-' . bin2hex(random_bytes(16));
+    }
+
+    public function account(): array { return $this->request('GET', '/v1/account'); }
+    public function catalog(): array { return $this->request('GET', '/v1/catalog'); }
+    public function services(int $page = 1): array { return $this->request('GET', '/v1/services?page=' . $page); }
+    public function service(int $id): array { return $this->request('GET', '/v1/services/' . $id); }
+
+    /** Keep $idempotencyKey and send the same key again if the call fails with a network error or a 5xx. */
+    public function createService(array $order, string $idempotencyKey): array
+    {
+        return $this->request('POST', '/v1/services', $order, $idempotencyKey);
+    }
+
+    public function action(int $id, string $action, string $idempotencyKey): array
+    {
+        return $this->request('POST', '/v1/services/' . $id . '/actions', ['action' => $action], $idempotencyKey);
+    }
+
+    /** Signs and sends one request. Returns the "data" object, or throws LineserveError. */
+    public function request(string $method, string $path, ?array $body = null, ?string $idempotencyKey = null): array
+    {
+        // Encode the body once. These exact bytes are both signed and sent.
+        $raw = $body === null ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $timestamp = (string) time();
+        $nonce = bin2hex(random_bytes(16));
+        $headers = [
+            'Accept: application/json',
+            'X-LS-Key: ' . $this->keyId,
+            'X-LS-Timestamp: ' . $timestamp,
+            'X-LS-Nonce: ' . $nonce,
+            'X-LS-Signature: ' . self::sign($this->secret, $method, $path, $timestamp, $nonce, $raw),
+        ];
+        if ($method === 'POST') {
+            $headers[] = 'Content-Type: application/json';
+            $headers[] = 'Idempotency-Key: ' . $idempotencyKey;
+        }
+
+        $context = stream_context_create([
+            'http' => [
+                'method' => $method,
+                'header' => implode("\r\n", $headers),
+                'content' => $raw,
+                'timeout' => 30,
+                'ignore_errors' => true,     // read the JSON error body on 4xx and 5xx too
+                'follow_location' => 0,
+            ],
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $response = @file_get_contents($this->baseUrl . $path, false, $context);
+        if ($response === false) {
+            throw new LineserveError('network', 'Could not reach the API: ' . (error_get_last()['message'] ?? 'unknown error'));
+        }
+        $status = 0;
+        $retryAfter = null;
+        foreach ($http_response_header ?? [] as $line) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
+                $status = (int) $m[1];
+            } elseif (preg_match('/^Retry-After:\s*(\d+)/i', $line, $m)) {
+                $retryAfter = (int) $m[1];
+            }
+        }
+        $json = json_decode((string) $response, true);
+        if (!is_array($json) || !isset($json['ok'])) {
+            throw new LineserveError('bad_response', "Unexpected response (HTTP $status).", $status, $retryAfter);
+        }
+        if ($json['ok'] !== true) {
+            throw new LineserveError((string) $json['error']['code'], (string) $json['error']['message'], $status, $retryAfter);
+        }
+        return $json['data'];
+    }
+}
+
+function selfTest(): int
+{
+    $secret = 'lss_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    $body = '{"plan_id":"vps-2g","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly","hostname":"web1.example.com","reference":"1042"}';
+    $v1 = LineserveClient::sign($secret, 'POST', '/v1/services', '1765929600', '00112233445566778899aabbccddeeff', $body);
+    $v2 = LineserveClient::sign($secret, 'GET', '/v1/services?page=2', '1765929600', 'ffeeddccbbaa99887766554433221100', '');
+    $ok1 = $v1 === '56ea9117de5259bc193f3d421e2c8a7d564c667007866076cc41dbd55e52a9de';
+    $ok2 = $v2 === '69cfb33e26f2cc3e7f0799e3b618942013fa1c80e378a8ea5e3aa6913ef2d305';
+    echo 'vector 1: ', $ok1 ? 'ok' : "FAIL ($v1)", "\n", 'vector 2: ', $ok2 ? 'ok' : "FAIL ($v2)", "\n";
+    return $ok1 && $ok2 ? 0 : 1;
+}
+
+if (PHP_SAPI === 'cli' && realpath($argv[0]) === __FILE__) {
+    if (($argv[1] ?? '') === '--self-test') {
+        exit(selfTest());
+    }
+    $api = new LineserveClient((string) getenv('LINESERVE_KEY_ID'), (string) getenv('LINESERVE_SECRET'));
+    try {
+        $account = $api->account();
+        printf("%s: credit %.2f %s\n", $account['name'], $account['credit'], $account['currency']);
+
+        // Order a server. Store the idempotency key with your own order before you send.
+        $key = LineserveClient::newIdempotencyKey();
+        $order = ['plan_id' => 'linux-2gb', 'location' => 'NBO2', 'os_id' => 'ubuntu-24.04',
+                  'cycle' => 'monthly', 'hostname' => 'web1.example.com', 'reference' => 'order-1042'];
+        $created = $api->createService($order, $key);
+        printf("service %d, password %s\n", $created['service']['service_id'], $created['password']);
+    } catch (LineserveError $e) {
+        fwrite(STDERR, "Lineserve error {$e->errorCode} (HTTP {$e->httpStatus}): {$e->getMessage()}\n");
+        if ($e->retryAfter !== null) {
+            fwrite(STDERR, "Retry after {$e->retryAfter} seconds.\n");
+        }
+        exit(1);
+    }
+}
+```

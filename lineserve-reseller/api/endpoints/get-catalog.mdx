@@ -1,0 +1,75 @@
+---
+title: "Get catalog"
+openapi: "lineserve-reseller/api/openapi.yaml GET /v1/catalog"
+description: "Plans, locations and operating systems you can order, with your prices."
+---
+
+The catalog lists every value you can pass to [Create service](/lineserve-reseller/api/endpoints/create-service). Prices are in your account currency, after your reseller discount. Scope: `read`.
+
+## Response fields
+
+**`plans[]`**
+
+| Field | Meaning |
+|---|---|
+| `plan_id` | Pass this as `plan_id`, for example `linux-2gb`. |
+| `name` | Display name, for example `Linux VPS 2 GB`. |
+| `kind` | `linux` or `windows`. The OS you pick must have the same kind. |
+| `vcpu`, `ram_mb`, `disk_gb` | The server's resources. |
+| `prices` | Price per billing cycle: `monthly`, `quarterly`, `semiannually`, `annually`. **A cycle that is missing is not sold** for that plan. |
+
+**`locations[]`**
+
+| Field | Meaning |
+|---|---|
+| `code` | Pass this as `location`: `NBO2` (Nairobi, Kenya), `LOS1` (Lagos, Nigeria) or `DAR1` (Dar es Salaam, Tanzania). |
+| `name` | Display name. |
+| `windows` | `true` if Windows plans can be ordered here. |
+
+**`os[]`**
+
+| Field | Meaning |
+|---|---|
+| `os_id` | Pass this as `os_id`, for example `ubuntu-24.04`. |
+| `label` | Display name, for example `Ubuntu 24.04 LTS`. |
+| `kind` | `linux` or `windows`. |
+
+## Rules for a valid order
+
+- The OS `kind` must match the plan `kind`.
+- A Windows plan needs a location with `windows: true`.
+- The `cycle` must appear in the plan's `prices`.
+- The Windows licence is included in the Windows plan prices.
+
+## Example
+
+```json
+{
+  "ok": true,
+  "data": {
+    "currency": "KES",
+    "plans": [
+      {
+        "plan_id": "linux-2gb",
+        "name": "Linux VPS 2 GB",
+        "kind": "linux",
+        "vcpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 40,
+        "prices": { "monthly": 1458.0, "quarterly": 4374.0, "semiannually": 8748.0, "annually": 14580.0 }
+      }
+    ],
+    "locations": [
+      { "code": "NBO2", "name": "Nairobi, Kenya", "windows": true },
+      { "code": "LOS1", "name": "Lagos, Nigeria", "windows": true },
+      { "code": "DAR1", "name": "Dar es Salaam, Tanzania", "windows": false }
+    ],
+    "os": [
+      { "os_id": "ubuntu-24.04", "label": "Ubuntu 24.04 LTS", "kind": "linux" },
+      { "os_id": "windows-2022", "label": "Windows Server 2022 Standard", "kind": "windows" }
+    ]
+  }
+}
+```
+
+The example is shortened, and the prices are illustrative. Always read your own prices from the API. The catalog changes from time to time, so refresh your copy every few minutes rather than hard-coding it.

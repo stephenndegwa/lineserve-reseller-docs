@@ -1,0 +1,92 @@
+---
+title: "API introduction"
+sidebarTitle: "Introduction"
+description: "Order and manage Lineserve servers for your own customers over a signed JSON API."
+---
+
+The Lineserve reseller API lets your platform order virtual servers, read their state and run actions on them. Your customers stay your customers: Lineserve only sees the hostname and your own reference for each server.
+
+The Lineserve WHMCS module uses this API. You can also call it directly from your own code.
+
+## Base URL
+
+```text
+https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php
+```
+
+Add the endpoint path to the base URL. For example, the account endpoint is:
+
+```text
+https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php/v1/account
+```
+
+Only the `/v1/...` part (plus any query string) goes into the signature. See [Authentication](/lineserve-reseller/api/authentication).
+
+## Endpoints
+
+| Method and path | Scope | What it does |
+|---|---|---|
+| `GET /v1/account` | read | Your credit, limits and today's usage. [Details](/lineserve-reseller/api/endpoints/get-account) |
+| `GET /v1/catalog` | read | Plans, locations, operating systems and your prices. [Details](/lineserve-reseller/api/endpoints/get-catalog) |
+| `GET /v1/services` | read | Your services, 50 per page. [Details](/lineserve-reseller/api/endpoints/list-services) |
+| `GET /v1/services/{id}` | read | One service. [Details](/lineserve-reseller/api/endpoints/get-service) |
+| `POST /v1/services` | full | Order and pay for a server. [Details](/lineserve-reseller/api/endpoints/create-service) |
+| `POST /v1/services/{id}/actions` | full | Reboot, start, stop, suspend, unsuspend, reset password, cancel. [Details](/lineserve-reseller/api/endpoints/service-actions) |
+
+A `read` key can call the GET endpoints only. A `full` key can call all of them.
+
+## Requests
+
+- HTTPS only. JSON in, JSON out, UTF-8.
+- Only `GET` and `POST`. Any other method returns `404 not_found`.
+- A GET has no body. Sending one returns `400 invalid_request`.
+- A POST body is one JSON object with exactly the documented fields. Unknown fields are rejected. The body may be at most 16 KB.
+- Every request carries four signing headers. Every POST also carries an `Idempotency-Key` header. See [Idempotency](/lineserve-reseller/api/idempotency).
+
+## Responses
+
+Success is always HTTP `200`:
+
+```json
+{ "ok": true, "data": { } }
+```
+
+A failure has a non-200 status and an error object:
+
+```json
+{ "ok": false, "error": { "code": "insufficient_credit", "message": "Not enough prepaid credit for this order." } }
+```
+
+Branch on `error.code`, never on the message. The full list is on [Errors](/lineserve-reseller/api/errors).
+
+## How an order works
+
+<Steps>
+  <Step title="Top up credit">
+    Orders are paid from your prepaid credit. The first invoice must be fully covered, or the order is refused with `402 insufficient_credit` and nothing is charged.
+  </Step>
+  <Step title="Pick from the catalog">
+    Call `GET /v1/catalog` for the `plan_id`, `location`, `os_id` and billing cycle values you can order, with your prices.
+  </Step>
+  <Step title="Create the service">
+    Call `POST /v1/services`. Lineserve places the order, pays it from your credit and queues the build. The response holds the service and its password. **Save the password at once. It is not shown again.**
+  </Step>
+  <Step title="Wait for the build">
+    Poll `GET /v1/services/{id}` until `build` is `done`. The IP addresses and `username` appear then. A build usually takes a few minutes.
+  </Step>
+</Steps>
+
+## Code samples
+
+Complete clients with signing, idempotency and error handling:
+
+<Columns cols={2}>
+  <Card title="PHP" icon="php" href="/lineserve-reseller/api/samples/php">PHP 8.1+, no extra libraries.</Card>
+  <Card title="Python" icon="python" href="/lineserve-reseller/api/samples/python">Python 3.8+, standard library only.</Card>
+  <Card title="Node.js" icon="node-js" href="/lineserve-reseller/api/samples/nodejs">Node.js 18+, no dependencies.</Card>
+  <Card title="curl and bash" icon="terminal" href="/lineserve-reseller/api/samples/curl">bash, curl and openssl.</Card>
+</Columns>
+
+## Help
+
+Open a ticket at [cloud.lineserve.net/submitticket.php](https://cloud.lineserve.net/submitticket.php). Include the time of the request, the endpoint and the `error.code`. Never send your secret.

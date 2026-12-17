@@ -1,0 +1,74 @@
+---
+title: "Errors"
+description: "Every error code, its HTTP status, and what to do about it."
+---
+
+Every failure returns a non-200 status and this body:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "invalid_state",
+    "message": "This service is suspended. Unsuspend it first."
+  }
+}
+```
+
+- `code` is stable. Branch on it.
+- `message` is a short English explanation for logs and for your staff. It may change. Don't parse it, and don't show it to your customers as is.
+- A `429` also carries a `Retry-After` header in seconds.
+
+Success is always HTTP `200` with `"ok": true`. There are no other 2xx codes.
+
+## Error codes
+
+| HTTP | `code` | Meaning | What to do |
+|---|---|---|---|
+| 400 | `invalid_request` | The request is malformed or names something not on sale. | Fix the request. Retry with a **new** Idempotency-Key. |
+| 401 | `auth_failed` | Missing or malformed headers, unknown or revoked key id, or a wrong signature. | Check the [signing checklist](/lineserve-reseller/api/authentication#checklist-when-you-get-401-auth_failed). Don't loop on it. |
+| 401 | `stale_timestamp` | `X-LS-Timestamp` is more than 300 seconds from Lineserve's clock. | Sync your clock with NTP. |
+| 401 | `replay` | This nonce was already used with this key. | Make a new nonce for every request, including retries. |
+| 402 | `insufficient_credit` | Your prepaid credit does not cover the first invoice. Nothing was charged. | Top up, then retry with a **new** Idempotency-Key. |
+| 403 | `forbidden` | A `read` key called a POST endpoint, the request came from an address not on the key's allowlist, or the account is not active. | Use a `full` key, fix the allowlist, or contact support. Counts toward [freezing the key](/lineserve-reseller/api/rate-limits#frozen-keys). |
+| 403 | `key_frozen` | The key was frozen after repeated refusals. | Contact support to unfreeze it. |
+| 404 | `not_found` | No such endpoint, or no such service on your account. | Check the path and the service id. A service on another account also returns `404`. |
+| 409 | `idempotency_conflict` | The Idempotency-Key was used with a different request, or the first request with it is still running or ended uncertainly. | See [Idempotency](/lineserve-reseller/api/idempotency#when-a-create-ends-in-409-idempotency_conflict). |
+| 409 | `invalid_state` | The service is not in a state that allows this action. | Read the service, then decide. See below. |
+| 429 | `limit_exceeded` | A limit was reached, or the address or key is blocked after failed authentication. | Wait `Retry-After` seconds. See [Rate limits](/lineserve-reseller/api/rate-limits). |
+| 503 | `unavailable` | Lineserve could not complete the request right now. | Retry later with the **same** Idempotency-Key. |
+
+## Common `invalid_request` messages
+
+| Message | Cause |
+|---|---|
+| `Body must be a JSON object.` | The body is empty, an array, or not an object. |
+| `Body is not valid JSON.` | The JSON does not parse. |
+| `Body too large.` | The body is over 16 KB. |
+| `GET requests take no body.` | A GET was sent with a body. |
+| `Unknown field: <name>.` | A field that is not in the contract. |
+| `Missing field: <name>.` | A required field is absent. |
+| `Field <name> must be a non-empty string of at most <n> characters.` | Wrong type (a number instead of a string, for example), empty, or too long. |
+| `Unknown plan_id.`, `Unknown location.`, `Unknown os_id.`, `Unknown cycle.` | The value is not in the catalog. |
+| `This os_id does not fit this plan.` | A Windows OS on a Linux plan, or the reverse. |
+| `Windows is not available in this location.` | A Windows plan in a location where the catalog shows `windows: false`. |
+| `This plan, OS, location and cycle are not sold in your account currency.` | The combination has no price in your currency. |
+| `hostname must be a DNS label ...` | See [hostname rules](/lineserve-reseller/api/endpoints/create-service#hostname-rules). |
+| `reference must be at most 64 printable ASCII characters.` | The reference is too long or holds non-ASCII or control characters. |
+| `Unknown action.` | The action is not one of the seven listed. |
+| `Idempotency-Key header (...) is required on POST.` | Missing or malformed Idempotency-Key. |
+
+## `invalid_state` on actions
+
+| Message | Meaning |
+|---|---|
+| `This service is still being set up.` | The order is still pending. Wait for it to become `active`. |
+| `This service is suspended by Lineserve. Contact Lineserve support.` | Lineserve suspended it (for example an unpaid invoice or an abuse case). You can't unsuspend it through the API. |
+| `This service is suspended. Unsuspend it first.` | You suspended it. `reboot`, `start` and `reset_password` need `unsuspend` first. |
+| `This service is already suspended.` / `This service is not suspended.` | `suspend` or `unsuspend` sent twice. |
+| `This service is cancelled.` | No actions run on a cancelled service. |
+| `This action is not available for this service right now.` | The server is not built yet, or the action does not fit it (for example `reset_password` on a server whose login user was changed). |
+
+## Uncertain failures
+
+A `503` or a network error on a POST may come after Lineserve already acted. Retry with the **same** Idempotency-Key: if nothing happened, the retry runs normally; if something did, you get the first result or `409 idempotency_conflict`, never a duplicate. Details: [Idempotency](/lineserve-reseller/api/idempotency).

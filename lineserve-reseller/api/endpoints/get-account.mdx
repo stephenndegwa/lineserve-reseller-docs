@@ -1,0 +1,45 @@
+---
+title: "Get account"
+openapi: "lineserve-reseller/api/openapi.yaml GET /v1/account"
+description: "Your prepaid credit, limits and today's usage."
+---
+
+Use this endpoint to check that your key works, to show your credit balance, and to check your limits before a batch of orders. Scope: `read`.
+
+## Response fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Your company name, or your own name if the account has no company. |
+| `currency` | string | Your account currency, for example `KES`, `NGN`, `TZS` or `USD`. Every money figure in the API is in this currency. |
+| `credit` | number | Prepaid credit available for new orders. |
+| `limits.max_active` | integer | Most services you can hold that are not cancelled. |
+| `limits.creates_per_hour` | integer | Most create calls per rolling hour. |
+| `limits.creates_per_day` | integer | Most create calls per rolling 24 hours. |
+| `limits.spend_per_day` | number | Most you can spend on new orders per rolling 24 hours. |
+| `usage.active` | integer | Services that count against `max_active`. |
+| `usage.creates_today` | integer | Create calls in the last 24 hours. |
+| `usage.spend_today` | number | Spent on new orders in the last 24 hours. |
+
+`spend_per_day` is set by Lineserve in US dollars and shown here converted to your account currency at the current rate, so it can move a little from day to day.
+
+## Example
+
+```bash
+./lineserve.sh GET /v1/account
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "name": "Demo Hosting Ltd",
+    "currency": "KES",
+    "credit": 25000.0,
+    "limits": { "max_active": 25, "creates_per_hour": 10, "creates_per_day": 30, "spend_per_day": 67500.0 },
+    "usage": { "active": 3, "creates_today": 1, "spend_today": 1458.0 }
+  }
+}
+```
+
+`lineserve.sh` is the [curl sample](/lineserve-reseller/api/samples/curl). See [Rate limits](/lineserve-reseller/api/rate-limits) for what each limit does.

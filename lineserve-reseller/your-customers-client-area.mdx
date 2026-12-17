@@ -1,0 +1,44 @@
+---
+title: "Your customers' client area"
+description: "What your customers see on their service page in your WHMCS, and what they can do there."
+---
+
+Your customers manage their server from your WHMCS client area. They never see Lineserve.
+
+## The Server panel
+
+On the service's overview page, the module adds a **Server** panel showing:
+
+- Status, build progress and power state (for example *Active*, *Ready*, *Running*)
+- IPv4 address
+- IPv6 address and subnet
+- Username and hostname
+
+Opening the page refreshes the status from Lineserve, at most once a minute. If Lineserve can't be reached, the panel shows the last known status with a note.
+
+## What customers can do
+
+| Button | Notes |
+|---|---|
+| **Reboot** | The server is back in a minute or two. |
+| **Start** | Powers the server on. |
+| **Stop** | Needs a tick in a confirmation box. |
+| **Reset password** | Needs a tick in a confirmation box. The new password is shown once on the page and saved to the service details. |
+
+The buttons work only when the service is **Active** in your WHMCS and the server is built. While the server is building, suspended or cancelled, the panel shows the status without buttons.
+
+The same power limits apply as for you: 30 actions an hour per server. If a customer hits the limit, they see a message telling them to wait.
+
+## Safety
+
+- Every button sends a form with the WHMCS CSRF token, so another site can't trigger an action.
+- The panel uses no JavaScript, and every value is escaped before it is shown.
+- Errors that might expose details show a plain "That did not work. Please try again later or contact support." The full error is in your **Utilities > Logs > Module Log**.
+
+## Restyling the panel
+
+The panel is `modules/servers/lineserve/templates/clientarea.tpl`. You can restyle it to match your theme. Keep the CSRF token in each form and keep values escaped. Your changes are overwritten when you upgrade the module, so keep a copy.
+
+## Emails to your customers
+
+Lineserve never emails your customers. Use your own WHMCS email templates, including the optional **Welcome email when built** on each product. See [Create products](/lineserve-reseller/create-products#the-welcome-email).

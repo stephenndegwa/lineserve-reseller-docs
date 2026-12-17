@@ -1,0 +1,109 @@
+---
+title: "Create service"
+openapi: "lineserve-reseller/api/openapi.yaml POST /v1/services"
+description: "Order a server, pay for it from prepaid credit, and get its password."
+---
+
+One call places the order, pays the first invoice from your prepaid credit and queues the build. Scope: `full`. Requires an [`Idempotency-Key`](/lineserve-reseller/api/idempotency).
+
+<Warning>
+The `password` is returned **in this response only**. Lineserve does not show it again through the API. Save it before you do anything else. If you lose it, use the [`reset_password` action](/lineserve-reseller/api/endpoints/service-actions) once the service is active.
+</Warning>
+
+## Request body
+
+A JSON object with exactly these fields. Unknown fields are rejected. Every value is a string, except `reference`, which may also be `null`.
+
+| Field | Required | Rules |
+|---|---|---|
+| `plan_id` | yes | A `plan_id` from the [catalog](/lineserve-reseller/api/endpoints/get-catalog). |
+| `location` | yes | A location `code` from the catalog. Windows plans need a location with `windows: true`. |
+| `os_id` | yes | An `os_id` from the catalog with the same `kind` as the plan. |
+| `cycle` | yes | `monthly`, `quarterly`, `semiannually` or `annually`, and the plan must have a price for it. |
+| `hostname` | yes | See below. |
+| `reference` | no | Your own id for this order, up to 64 printable ASCII characters. Send it; it is how you find the service after an uncertain failure. |
+
+```json
+{
+  "plan_id": "linux-2gb",
+  "location": "NBO2",
+  "os_id": "ubuntu-24.04",
+  "cycle": "monthly",
+  "hostname": "web1.example.com",
+  "reference": "order-1042"
+}
+```
+
+### Hostname rules
+
+- Either one label of up to 63 characters (`web1`), or a fully qualified name of up to 253 characters (`web1.example.com`).
+- Each label uses letters, digits and hyphens, and does not start or end with a hyphen.
+- No trailing dot, no spaces, no scheme, no port, no underscores.
+- Upper case is accepted and stored in lower case.
+
+The hostname is a label for the server. Lineserve does not create DNS records for it.
+
+## What happens
+
+<Steps>
+  <Step title="Checks">
+    The body is validated against the catalog. Your limits are checked ([Rate limits](/lineserve-reseller/api/rate-limits)). Your credit must cover the price.
+  </Step>
+  <Step title="Order and payment">
+    Lineserve places the order and pays the first invoice from your credit. If the credit does not cover the invoice, the order is withdrawn, nothing is charged, and you get `402 insufficient_credit`.
+  </Step>
+  <Step title="Build">
+    The build is queued. The response comes back straight away, usually with `status` `pending` or `active` and `build` `queued`.
+  </Step>
+</Steps>
+
+Then poll [Get service](/lineserve-reseller/api/endpoints/get-service) until `build` is `done`. The addresses and `username` appear then. Log in with `username` and the `password` from this response.
+
+Lineserve never contacts your customers. They hear only from you.
+
+## Example
+
+```bash
+IDEMPOTENCY_KEY=order-1042-create-1 ./lineserve.sh POST /v1/services \
+  '{"plan_id":"linux-2gb","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly","hostname":"web1.example.com","reference":"order-1042"}'
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "service": {
+      "service_id": 812,
+      "status": "pending",
+      "build": "queued",
+      "power": "unknown",
+      "plan_id": "linux-2gb",
+      "location": "NBO2",
+      "os_id": "ubuntu-24.04",
+      "cycle": "monthly",
+      "hostname": "web1.example.com",
+      "reference": "order-1042",
+      "ipv4": null,
+      "ipv6": null,
+      "ipv6_subnet": null,
+      "username": null,
+      "created": "2026-12-17",
+      "next_due": "2027-01-17"
+    },
+    "password": "GxDeErMVSyQG8cn6m3QC"
+  }
+}
+```
+
+## Errors
+
+| Status | `code` | Typical cause | Retry with |
+|---|---|---|---|
+| 400 | `invalid_request` | Unknown field, wrong type, value not in the catalog, Windows in a location without Windows, bad hostname. | A new key, after fixing the body. |
+| 402 | `insufficient_credit` | Credit below the first invoice. Nothing was charged. | A new key, after topping up. |
+| 403 | `forbidden` | A `read` key, an address not on the allowlist, or the account is not active. | Don't retry. Fix the cause. |
+| 409 | `idempotency_conflict` | Key reused with a different body, or the first attempt is still running or ended uncertainly. | Don't retry. [Look the service up](/lineserve-reseller/api/idempotency#when-a-create-ends-in-409-idempotency_conflict). |
+| 429 | `limit_exceeded` | Active, hourly, daily or spend limit reached. | The same key, after `Retry-After`. |
+| 503 | `unavailable` | Temporary failure, or another order for your account is in progress. | The same key, with back-off. |
+
+A replay of the same key and body within 24 hours returns the first response, including the same `password`.

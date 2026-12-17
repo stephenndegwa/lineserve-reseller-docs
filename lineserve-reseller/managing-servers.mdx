@@ -1,0 +1,46 @@
+---
+title: "Managing servers"
+description: "Reboot, start, stop, reset passwords and check status from your WHMCS admin area."
+---
+
+Open the service in your WHMCS admin area (**Clients > a client > Products/Services**). The module adds buttons and a block of Lineserve fields.
+
+## Lineserve fields
+
+| Field | Shows |
+|---|---|
+| Lineserve service | The Lineserve service id this WHMCS service is linked to |
+| Lineserve status | Status (`pending`, `active`, `suspended`, `cancelled`), build (`queued`, `building`, `done`, `failed`) and power (`running`, `stopped`, `unknown`) |
+| Lineserve plan | Plan, location, OS and billing cycle |
+| Lineserve IPs | IPv4, IPv6 and the IPv6 subnet |
+| Lineserve next due | When Lineserve next bills you for this server |
+| Last sync | When the module last fetched the status |
+
+These fields show the last known state. Press **Sync status** to refresh them.
+
+## Buttons
+
+| Button | What it does |
+|---|---|
+| **Reboot** | Restarts the server. It is back in a minute or two. |
+| **Start** | Powers the server on. |
+| **Stop** | Shuts the server down. It stays stopped until someone starts it. |
+| **Sync status** | Fetches the current status, IPs and username from Lineserve and updates the service. |
+| **Change Password** | Lineserve generates a new password and the module saves it on the service. See below. |
+| **Suspend**, **Unsuspend**, **Terminate** | See [Suspend and cancel](/lineserve-reseller/suspend-and-cancel). |
+
+Power actions are limited to 30 an hour per server and 300 an hour per key. See [Limits](/lineserve-reseller/limits).
+
+## Changing the password
+
+You can't choose the password. When you press **Change Password**, Lineserve generates a new one and the module saves it on the WHMCS service, replacing whatever was typed in the password field.
+
+- The new password takes effect on the server within about a minute.
+- To see it, use the show-password control on the service's password field in WHMCS.
+- Lineserve also emails you the new password, because you are our client.
+
+If the new password doesn't work after a few minutes, [contact support](https://cloud.lineserve.net/submitticket.php) with the Lineserve service id.
+
+## Things the module doesn't do yet
+
+Upgrades and downgrades, reinstalls, console access, reverse DNS and extra IPv4 addresses aren't in the module. For any of these, open a [support ticket](https://cloud.lineserve.net/submitticket.php) and quote the Lineserve service id.

@@ -1,0 +1,65 @@
+---
+title: "Orders and provisioning"
+description: "What happens when WHMCS runs Create, how long a build takes, and how IP addresses reach the service."
+---
+
+## Create
+
+When your customer's first invoice is paid, WHMCS runs **Create** on the service. You can also press **Create** on the service's admin page yourself.
+
+The module:
+
+1. Checks the billing cycle, plan, location and OS against the Lineserve catalogue. Anything that doesn't fit is refused with a clear message, and nothing is ordered.
+2. Sends one signed order to Lineserve with your WHMCS service id as the reference.
+3. Saves the Lineserve service id and the first password on your WHMCS service.
+
+Lineserve pays the order from your prepaid credit at your reseller price. If your credit is short, the order is refused with `insufficient_credit` and nothing is charged. If anything fails after payment, the order is cancelled and its credit returned.
+
+## How long it takes
+
+Create returns in a few seconds, as soon as Lineserve accepts the order. The server is ready a few minutes later.
+
+While it builds, the service shows status **Pending** and build **Queued** or **Building** on the **Lineserve** fields of the service's admin page. Your customer sees the same in the client area.
+
+## How IP addresses arrive
+
+The server gets its addresses during the build. The module picks them up in two ways:
+
+- **WHMCS cron**: each cron run checks up to 10 recently created services that aren't built yet, for up to 7 days after Create.
+- **Sync status**: press this button on the service's admin page to fetch the status straight away.
+
+When the build is done, the module fills in:
+
+| WHMCS field | Value |
+|---|---|
+| Dedicated IP | the server's IPv4 address |
+| Assigned IPs | the IPv6 address and the server's IPv6 `/64` subnet |
+| Username | the login user: `Administrator` on Windows; on Linux the distribution's default user, for example `ubuntu`, `debian`, `almalinux` or `rocky` |
+| Password | already saved at Create |
+
+If you set a **Welcome email when built** template on the product, it is sent once at this point. See [Create products](/lineserve-reseller/create-products#the-welcome-email).
+
+<Note>
+Lineserve also emails **you** when each server is built, because you are our client. Your customer doesn't receive anything from Lineserve.
+</Note>
+
+## Retrying a Create is safe
+
+Every Create sends an idempotency key made from your WHMCS service id. Retrying never orders twice:
+
+| What happened | What to do | Result |
+|---|---|---|
+| Create timed out, or WHMCS lost the answer | Press **Create** again | Same key is sent, Lineserve returns the first result. No second order. |
+| Create was refused (for example `insufficient_credit`) | Fix the cause, then press **Create** | A new key is used, so a fresh order is placed. |
+| `idempotency_conflict` | Wait a few minutes, then press **Create** | The first attempt may still be running. The module links the earlier server if it exists. |
+| More than 23 hours since an unanswered attempt | Press **Create** | The module first looks for a Lineserve server with this service id as its reference and links it instead of ordering. |
+
+If the module links a server from an earlier attempt, it doesn't know that server's password (passwords are only returned once). Press **Change Password** once the build is done, then set the service to **Active**.
+
+## A build that fails
+
+Rarely, a build fails after the order is accepted. The service shows build **failed**, and Lineserve's team is alerted and picks it up. You don't need to order again. Open a [support ticket](https://cloud.lineserve.net/submitticket.php) if you want an update, and quote the Lineserve service id from the service's admin page.
+
+## Linking a service by hand
+
+For recovery only, a WHMCS service that isn't linked shows a field **Link to existing Lineserve service id** on its admin page. Enter the Lineserve service id and save. It works only for servers on your own Lineserve account, and only for a server that isn't already linked to another WHMCS service.

@@ -1,0 +1,47 @@
+---
+title: "Suspend and cancel"
+description: "How Suspend, Unsuspend and Terminate in your WHMCS act on Lineserve servers, and how Lineserve's own suspensions differ."
+---
+
+## Suspend and unsuspend
+
+When WHMCS suspends a service (for example, your customer's invoice is overdue), the module **stops the server**. Unsuspend **starts it again**.
+
+- Lineserve keeps billing you for a server you have suspended. Suspending is between you and your customer.
+- Suspend and Unsuspend are safe to repeat: if the server is already in the wanted state, WHMCS reports success.
+
+## Suspensions placed by Lineserve
+
+Lineserve suspends a server itself in two cases:
+
+- **Your Lineserve renewal invoice for that server is overdue.** See [Billing, credit and renewals](/lineserve-reseller/billing-credit-and-renewals).
+- **Abuse** that is not dealt with, or a breach of our acceptable use policy.
+
+The server then shows status **suspended**, and you can't lift it from WHMCS. Unsuspend answers: *"Lineserve itself has suspended this service (overdue Lineserve invoice or abuse). You cannot lift that from here."* Pay the invoice, or contact support about the abuse case.
+
+<Note>
+When Lineserve lifts an overdue suspension after you pay, the server starts again, even if you had suspended it yourself in WHMCS. If your customer still owes you, press **Stop** on the service.
+</Note>
+
+## Terminate (cancel)
+
+When WHMCS terminates a service, the module sends a **cancellation** to Lineserve:
+
+- The server is **stopped immediately**.
+- The Lineserve service is **cancelled at the end of its billing period**. You are not billed for it again.
+- Lineserve **deletes the server later**, by hand. The API never deletes a server straight away.
+
+If you terminated a service by mistake, open a [support ticket](https://cloud.lineserve.net/submitticket.php) straight away with the Lineserve service id.
+
+<Warning>
+Terminate stops your customer's server at once, even though Lineserve's billing period runs on. Make sure WHMCS terminates only services that should really go. Check your WHMCS automation settings for how soon after suspension it terminates.
+</Warning>
+
+## Summary
+
+| WHMCS action | Server | Lineserve billing to you |
+|---|---|---|
+| Suspend | Stopped | Continues |
+| Unsuspend | Started | Continues |
+| Terminate | Stopped now, deleted later by Lineserve | Ends at the end of the billing period |
+| Lineserve overdue or abuse suspension | Stopped | You can't lift it from WHMCS |

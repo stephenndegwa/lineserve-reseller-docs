@@ -1,0 +1,58 @@
+---
+title: "List services"
+openapi: "lineserve-reseller/api/openapi.yaml GET /v1/services"
+description: "All services ordered through the API, 50 per page, newest first."
+---
+
+Returns your services as [service objects](/lineserve-reseller/api/endpoints/get-service#the-service-object), newest first. Scope: `read`.
+
+## Paging
+
+- 50 services per page.
+- `page` is the only query parameter. It is a whole number from 1, with no leading zeros. Leave it out for page 1.
+- `pages` is the total number of pages. It is at least 1, even with no services.
+- Any other query string, or `page=0`, returns `404 not_found`.
+
+Sign the path **with** the query string, exactly as you send it: `/v1/services?page=2`.
+
+Cancelled services stay in the list.
+
+## Example
+
+```bash
+./lineserve.sh GET '/v1/services?page=1'
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "services": [
+      {
+        "service_id": 812,
+        "status": "active",
+        "build": "done",
+        "power": "running",
+        "plan_id": "linux-2gb",
+        "location": "NBO2",
+        "os_id": "ubuntu-24.04",
+        "cycle": "monthly",
+        "hostname": "web1.example.com",
+        "reference": "order-1042",
+        "ipv4": "203.0.113.25",
+        "ipv6": "2001:db8:25::2",
+        "ipv6_subnet": "2001:db8:25::/64",
+        "username": "ubuntu",
+        "created": "2026-12-17",
+        "next_due": "2027-01-17"
+      }
+    ],
+    "page": 1,
+    "pages": 1
+  }
+}
+```
+
+## Finding a service by your reference
+
+There is no search parameter. To find the service for one of your orders, walk the pages and match `reference`. Because the list is newest first, a recent order is on page 1. See [Idempotency](/lineserve-reseller/api/idempotency#when-a-create-ends-in-409-idempotency_conflict).

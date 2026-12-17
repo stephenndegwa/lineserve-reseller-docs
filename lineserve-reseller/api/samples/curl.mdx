@@ -1,0 +1,142 @@
+---
+title: "curl and bash sample"
+sidebarTitle: "curl and bash"
+description: "Sign and send requests from the shell with curl and openssl."
+---
+
+A bash script that signs and sends one request. Use it to try the API, in smoke tests, or in cron jobs.
+
+**Requirements:** bash, curl and openssl 1.1 or newer.
+
+## Check the signing first
+
+The script has a self-test that checks the signing code against the [test vectors](/lineserve-reseller/api/authentication#test-vectors). It makes no network calls.
+
+```bash
+chmod +x lineserve.sh
+./lineserve.sh --self-test
+```
+
+```text
+vector 1: ok
+vector 2: ok
+```
+
+## Usage
+
+```bash
+export LINESERVE_KEY_ID=lsk_...
+read -rs LINESERVE_SECRET && export LINESERVE_SECRET   # paste the secret; keeps it out of shell history
+
+./lineserve.sh GET /v1/account
+./lineserve.sh GET /v1/catalog
+./lineserve.sh GET '/v1/services?page=2'
+./lineserve.sh GET /v1/services/812
+./lineserve.sh POST /v1/services/812/actions '{"action":"reboot"}'
+```
+
+Quote a path that has a `?` in it, or the shell may expand it.
+
+The script prints the JSON response. It exits with `0` on HTTP 200, `1` on an API error (the status and any `Retry-After` go to stderr), and `2` on a network error.
+
+## Ordering a server
+
+Pick the Idempotency-Key yourself, so you can retry the exact same order safely:
+
+```bash
+IDEMPOTENCY_KEY=order-1042-create-1 ./lineserve.sh POST /v1/services \
+  '{"plan_id":"linux-2gb","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly","hostname":"web1.example.com","reference":"order-1042"}'
+```
+
+If this fails with a network error or `503`, run the same command again with the same key. If it fails with `400` or `402`, fix the cause and use a new key, for example `order-1042-create-2`. See [Idempotency](/lineserve-reseller/api/idempotency).
+
+Without `IDEMPOTENCY_KEY`, the script makes a random key and prints it to stderr.
+
+The response holds the server password. It is shown once, so save it.
+
+## With jq
+
+Pipe the output into [jq](https://jqlang.github.io/jq/) to pick fields:
+
+```bash
+./lineserve.sh GET /v1/services/812 | jq -r '.data.ipv4'
+./lineserve.sh GET /v1/catalog | jq -r '.data.plans[] | "\(.plan_id)\t\(.prices.monthly)"'
+```
+
+## The script
+
+```bash lineserve.sh
+#!/usr/bin/env bash
+# Lineserve reseller API: sign and send one request (bash, curl, openssl).
+#
+#   export LINESERVE_KEY_ID=lsk_...  LINESERVE_SECRET=lss_...
+#   ./lineserve.sh GET  /v1/account
+#   ./lineserve.sh GET  '/v1/services?page=2'
+#   ./lineserve.sh POST /v1/services/812/actions '{"action":"reboot"}'
+#   IDEMPOTENCY_KEY=order-1042-a ./lineserve.sh POST /v1/services '{"plan_id":"linux-2gb",...}'
+#   ./lineserve.sh --self-test      checks the signing code against the published test vectors (no network)
+set -euo pipefail
+
+BASE_URL="${LINESERVE_BASE_URL:-https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php}"
+
+sha256_hex() {   # hex SHA-256 of stdin
+  openssl dgst -sha256 -r | cut -d' ' -f1
+}
+
+# sign SECRET METHOD PATH TIMESTAMP NONCE BODY
+# The HMAC key is the whole secret string, lss_ prefix included.
+# Note: openssl takes the key as an argument, so it is briefly visible in the process list on this machine.
+sign() {
+  local body_hash
+  body_hash=$(printf '%s' "$6" | sha256_hex)
+  printf '%s\n%s\n%s\n%s\n%s' "$2" "$3" "$4" "$5" "$body_hash" \
+    | openssl dgst -sha256 -mac HMAC -macopt "key:$1" -r | cut -d' ' -f1
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  secret=lss_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  body='{"plan_id":"vps-2g","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly","hostname":"web1.example.com","reference":"1042"}'
+  v1=$(sign "$secret" POST /v1/services 1765929600 00112233445566778899aabbccddeeff "$body")
+  v2=$(sign "$secret" GET '/v1/services?page=2' 1765929600 ffeeddccbbaa99887766554433221100 '')
+  rc=0
+  [[ "$v1" == 56ea9117de5259bc193f3d421e2c8a7d564c667007866076cc41dbd55e52a9de ]] && echo "vector 1: ok" || { echo "vector 1: FAIL ($v1)"; rc=1; }
+  [[ "$v2" == 69cfb33e26f2cc3e7f0799e3b618942013fa1c80e378a8ea5e3aa6913ef2d305 ]] && echo "vector 2: ok" || { echo "vector 2: FAIL ($v2)"; rc=1; }
+  exit $rc
+fi
+
+method="${1:?usage: lineserve.sh GET|POST /v1/... [json-body]}"
+path="${2:?usage: lineserve.sh GET|POST /v1/... [json-body]}"
+body="${3:-}"
+: "${LINESERVE_KEY_ID:?set LINESERVE_KEY_ID}" "${LINESERVE_SECRET:?set LINESERVE_SECRET}"
+
+timestamp=$(date +%s)
+nonce=$(openssl rand -hex 16)
+signature=$(sign "$LINESERVE_SECRET" "$method" "$path" "$timestamp" "$nonce" "$body")
+
+args=(-sS -X "$method" "$BASE_URL$path"
+  -H "Accept: application/json"
+  -H "X-LS-Key: $LINESERVE_KEY_ID"
+  -H "X-LS-Timestamp: $timestamp"
+  -H "X-LS-Nonce: $nonce"
+  -H "X-LS-Signature: $signature")
+if [[ "$method" == "POST" ]]; then
+  # Reuse the same key when you retry after a network error or a 5xx.
+  idem="${IDEMPOTENCY_KEY:-idem-$(openssl rand -hex 16)}"
+  echo "Idempotency-Key: $idem" >&2
+  args+=(-H "Content-Type: application/json" -H "Idempotency-Key: $idem" --data-binary "$body")
+fi
+
+headers=$(mktemp); out=$(mktemp)
+trap 'rm -f "$headers" "$out"' EXIT
+status=$(curl "${args[@]}" -D "$headers" -o "$out" -w '%{http_code}') || { echo "network error" >&2; exit 2; }
+cat "$out"; echo
+if [[ "$status" != 200 ]]; then
+  retry=$(grep -i '^retry-after:' "$headers" | tr -dc '0-9' || true)
+  echo "HTTP $status${retry:+, retry after $retry seconds}" >&2
+  exit 1
+fi
+```
+
+<Note>
+`openssl` takes the HMAC key as a command-line argument, so the secret is briefly visible to other users of the same machine in the process list. Run the script on a machine only you use, or use one of the language samples in production.
+</Note>

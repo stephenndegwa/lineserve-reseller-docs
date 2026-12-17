@@ -1,0 +1,88 @@
+---
+title: "Get service"
+openapi: "lineserve-reseller/api/openapi.yaml GET /v1/services/{service_id}"
+description: "One service: status, build progress, power state and addresses."
+---
+
+Returns one [service object](#the-service-object). Scope: `read`.
+
+A service that does not exist and a service that belongs to another account both return `404 not_found`. The API never confirms that someone else's service exists.
+
+## The service object
+
+The same object appears in the list, create and action responses.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `service_id` | integer | Lineserve's id. Use it in every later call. |
+| `status` | string | `pending`, `active`, `suspended` or `cancelled`. See below. |
+| `build` | string or null | `queued`, `building`, `done`, `failed`, or `null` when no build is recorded. |
+| `power` | string | `running`, `stopped` or `unknown`. |
+| `plan_id`, `location`, `os_id`, `cycle` | string | What was ordered, as catalog values. |
+| `hostname` | string | The hostname you ordered, in lower case. |
+| `reference` | string | Your reference from the create call. An empty string `""` when you sent none. |
+| `ipv4` | string or null | The main IPv4 address. |
+| `ipv6` | string or null | The main IPv6 address. |
+| `ipv6_subnet` | string or null | The routed IPv6 subnet, for example `2001:db8:25::/64`. |
+| `username` | string or null | The login user, for example `ubuntu`, `debian`, `almalinux`, `rocky` or `Administrator`. |
+| `created` | string or null | Order date, `YYYY-MM-DD`. |
+| `next_due` | string or null | Next renewal date, `YYYY-MM-DD`. |
+
+`ipv4`, `ipv6`, `ipv6_subnet` and `username` are `null` until the build is done.
+
+### `status`
+
+| Value | Meaning |
+|---|---|
+| `pending` | The order is being set up. Actions return `409 invalid_state`. |
+| `active` | The service is live. |
+| `suspended` | You suspended it with the `suspend` action, **or** Lineserve suspended it (for example an unpaid renewal or an abuse case). If `unsuspend` returns `409 invalid_state` with "suspended by Lineserve", contact support. |
+| `cancelled` | A cancellation was requested, or the service has ended. It stays in your list. |
+
+### `build`
+
+| Value | Meaning |
+|---|---|
+| `queued` | Paid and waiting for a build slot. |
+| `building` | The server is being built. |
+| `done` | Built. Addresses and `username` are filled in. |
+| `failed` | The automatic build failed. Lineserve is alerted and completes it; the value changes to `done` when that happens. Open a ticket if it stays `failed` for long. |
+| `null` | No build is recorded for this service. |
+
+A build usually takes a few minutes. Poll every 15 to 30 seconds until `build` is `done`.
+
+### `power`
+
+The last power state Lineserve read from the server. It can be a few minutes old: reading a service asks for a fresh reading when the stored one is older than five minutes, and the next read shows it. It is `unknown` until the server is built and while no reading exists.
+
+## Example
+
+```bash
+./lineserve.sh GET /v1/services/812
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "service_id": 812,
+    "status": "active",
+    "build": "done",
+    "power": "running",
+    "plan_id": "linux-2gb",
+    "location": "NBO2",
+    "os_id": "ubuntu-24.04",
+    "cycle": "monthly",
+    "hostname": "web1.example.com",
+    "reference": "order-1042",
+    "ipv4": "203.0.113.25",
+    "ipv6": "2001:db8:25::2",
+    "ipv6_subnet": "2001:db8:25::/64",
+    "username": "ubuntu",
+    "created": "2026-12-17",
+    "next_due": "2027-01-17"
+  }
+}
+```
+
+The path takes a whole number with no leading zeros. Anything else returns `404 not_found`.

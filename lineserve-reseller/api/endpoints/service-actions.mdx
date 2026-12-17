@@ -1,0 +1,117 @@
+---
+title: "Service actions"
+openapi: "lineserve-reseller/api/openapi.yaml POST /v1/services/{service_id}/actions"
+description: "Reboot, start, stop, suspend, unsuspend, reset the password, or cancel a service."
+---
+
+Send one action per call. Scope: `full`. Requires an [`Idempotency-Key`](/lineserve-reseller/api/idempotency).
+
+```json
+{ "action": "reboot" }
+```
+
+The body has exactly one field, `action`. The response holds the updated [service object](/lineserve-reseller/api/endpoints/get-service#the-service-object), plus `password` for `reset_password`.
+
+Power actions are queued. A `200` means the action was accepted, not that it has finished. Most finish within a minute or two; read the service to see the new `power` state.
+
+## Actions
+
+| Action | What it does | Allowed when |
+|---|---|---|
+| `reboot` | Restarts the server gracefully, and forcefully if it does not respond within 2 minutes. | Active, not suspended by you. |
+| `start` | Powers the server on. | Active, not suspended by you. |
+| `stop` | Shuts the server down gracefully, and forcefully after 2 minutes. It stays off until `start`. | Active, including suspended by you. |
+| `suspend` | Your own suspension of your customer: stops the server and sets `status` to `suspended`. | Active, not already suspended. |
+| `unsuspend` | Lifts your suspension: starts the server and sets `status` back to `active`. | Suspended by you. |
+| `reset_password` | Sets a new password for the login user and returns it. | Active, not suspended by you. |
+| `cancel` | Cancels at the end of the billing period and stops the server now. | Active, including suspended by you. |
+
+No action works on a service that is `pending`, `cancelled`, or suspended by Lineserve. Those return `409 invalid_state`.
+
+## suspend and unsuspend
+
+`suspend` is for **your** billing with **your** customer, for example when they don't pay you. It stops the server, and `status` becomes `suspended`.
+
+- Lineserve keeps billing you for a service you suspended. Cancel it if you don't want to renew.
+- While you have it suspended, `reboot`, `start` and `reset_password` return `409 invalid_state` ("Unsuspend it first"). `stop` and `cancel` still work.
+- `unsuspend` starts the server again.
+
+Lineserve can also suspend a service, for example when your own renewal invoice is unpaid or after an abuse report. It shows the same `status: "suspended"`, but you can't lift it through the API: every action returns `409 invalid_state` with "suspended by Lineserve". Pay the invoice or contact [support](https://cloud.lineserve.net/submitticket.php).
+
+## reset_password
+
+The response carries the new password:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "service": { "service_id": 812, "status": "active", "username": "ubuntu", "...": "..." },
+    "password": "Kp4mWq7ZtR2nXc9bHs"
+  }
+}
+```
+
+- The password is returned **before** the server has applied it. It usually takes effect within about 30 seconds. Wait before you hand it to your customer or try to log in.
+- It is returned in this response only. A replay with the same Idempotency-Key returns the same password.
+- It applies to the service's `username`. If the login user was changed or removed on the server, the reset returns `409 invalid_state`.
+- The server must be built, so the service must have `build: "done"`.
+
+## cancel
+
+`cancel` asks Lineserve to end the service at the end of the current billing period, and stops the server straight away.
+
+- `status` becomes `cancelled` at once, and no other action runs on the service after that.
+- The service is not renewed.
+- After the period ends, Lineserve deletes the server and its data. Take any backups before you cancel.
+- If you cancelled by mistake, contact [support](https://cloud.lineserve.net/submitticket.php) before the period ends.
+
+## Limits
+
+Actions have their own limits: 30 per hour per service, 300 per hour per key, and daily limits per service (10 each for `reboot`, `stop` and `start`, 3 for `reset_password`; `suspend` counts as a `stop` and `unsuspend` as a `start`). See [Rate limits](/lineserve-reseller/api/rate-limits#action-limits).
+
+## Example
+
+```bash
+./lineserve.sh POST /v1/services/812/actions '{"action":"reboot"}'
+```
+
+```json
+{
+  "ok": true,
+  "data": {
+    "service": {
+      "service_id": 812,
+      "status": "active",
+      "build": "done",
+      "power": "running",
+      "plan_id": "linux-2gb",
+      "location": "NBO2",
+      "os_id": "ubuntu-24.04",
+      "cycle": "monthly",
+      "hostname": "web1.example.com",
+      "reference": "order-1042",
+      "ipv4": "203.0.113.25",
+      "ipv6": "2001:db8:25::2",
+      "ipv6_subnet": "2001:db8:25::/64",
+      "username": "ubuntu",
+      "created": "2026-12-17",
+      "next_due": "2027-01-17"
+    }
+  }
+}
+```
+
+## Errors
+
+| Status | `code` | Typical cause |
+|---|---|---|
+| 400 | `invalid_request` | Unknown action, extra fields, or missing Idempotency-Key. |
+| 403 | `forbidden` | A `read` key, or an address not on the allowlist. |
+| 404 | `not_found` | No such service on your account. |
+| 409 | `invalid_state` | The service is pending, cancelled, suspended by Lineserve, suspended by you (for `reboot`, `start`, `reset_password`), already in the requested suspension state, or not built yet. |
+| 409 | `idempotency_conflict` | The key was used for a different request. |
+| 429 | `limit_exceeded` | An action limit. Wait `Retry-After` seconds. |
+| 503 | `unavailable` | The action could not be queued. Retry with the same key. |
+
+The messages for each `invalid_state` case are listed on [Errors](/lineserve-reseller/api/errors#invalid_state-on-actions).

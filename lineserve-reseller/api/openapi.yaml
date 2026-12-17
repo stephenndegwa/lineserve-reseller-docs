@@ -1,0 +1,662 @@
+openapi: 3.1.0
+info:
+  title: Lineserve Reseller API
+  version: "1.0"
+  description: |
+    Order and manage Lineserve virtual servers for your own customers.
+
+    Every request is signed with HMAC-SHA256. Send all four `X-LS-*` headers on every request,
+    and an `Idempotency-Key` header on every POST. See the Authentication page for how to build
+    the signature.
+
+    Success is always HTTP 200 with `{"ok": true, "data": {...}}`. Failures use
+    `{"ok": false, "error": {"code": "...", "message": "..."}}` with the HTTP status listed per endpoint.
+  contact:
+    name: Lineserve support
+    url: https://cloud.lineserve.net/submitticket.php
+servers:
+  - url: https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php
+    description: Production. The signed path is only the /v1/... part.
+security:
+  - LsKey: []
+    LsTimestamp: []
+    LsNonce: []
+    LsSignature: []
+tags:
+  - name: Account
+  - name: Catalog
+  - name: Services
+paths:
+  /v1/account:
+    get:
+      tags: [Account]
+      operationId: getAccount
+      summary: Get account
+      description: |
+        Your account name, prepaid credit, limits and today's usage. Money figures are in your
+        account currency. Scope: `read`.
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data: { $ref: "#/components/schemas/Account" }
+              example:
+                ok: true
+                data:
+                  name: Demo Hosting Ltd
+                  currency: KES
+                  credit: 25000.0
+                  limits: { max_active: 25, creates_per_hour: 10, creates_per_day: 30, spend_per_day: 67500.0 }
+                  usage: { active: 3, creates_today: 1, spend_today: 1458.0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/catalog:
+    get:
+      tags: [Catalog]
+      operationId: getCatalog
+      summary: Get catalog
+      description: |
+        The plans, locations and operating systems you can order, with your prices in your account
+        currency after your reseller discount. A billing cycle that is missing from `prices` is not sold.
+        Scope: `read`.
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data: { $ref: "#/components/schemas/Catalog" }
+              example:
+                ok: true
+                data:
+                  currency: KES
+                  plans:
+                    - plan_id: linux-2gb
+                      name: Linux VPS 2 GB
+                      kind: linux
+                      vcpu: 1
+                      ram_mb: 2048
+                      disk_gb: 40
+                      prices: { monthly: 1458.0, quarterly: 4374.0, semiannually: 8748.0, annually: 14580.0 }
+                    - plan_id: windows-4gb
+                      name: Windows VPS 4 GB
+                      kind: windows
+                      vcpu: 2
+                      ram_mb: 4096
+                      disk_gb: 80
+                      prices: { monthly: 4131.0, quarterly: 12393.0, semiannually: 24786.0, annually: 41310.0 }
+                  locations:
+                    - { code: NBO2, name: "Nairobi, Kenya", windows: true }
+                    - { code: LOS1, name: "Lagos, Nigeria", windows: true }
+                    - { code: DAR1, name: "Dar es Salaam, Tanzania", windows: false }
+                  os:
+                    - { os_id: ubuntu-24.04, label: Ubuntu 24.04 LTS, kind: linux }
+                    - { os_id: debian-13, label: Debian 13 (Trixie), kind: linux }
+                    - { os_id: windows-2022, label: Windows Server 2022 Standard, kind: windows }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/services:
+    get:
+      tags: [Services]
+      operationId: listServices
+      summary: List services
+      description: |
+        Your services, 50 per page, newest first. `page` is the only query parameter accepted.
+        Sign the path with the query string exactly as you send it, for example `/v1/services?page=2`.
+        Scope: `read`.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          description: Page number, from 1. No leading zeros. Leave it out for page 1.
+          schema: { type: integer, minimum: 1, maximum: 999999, default: 1 }
+      responses:
+        "200":
+          description: One page of services.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data:
+                    type: object
+                    required: [services, page, pages]
+                    properties:
+                      services:
+                        type: array
+                        items: { $ref: "#/components/schemas/Service" }
+                      page: { type: integer, description: The page returned. }
+                      pages:
+                        type: integer
+                        description: Total number of pages. At least 1, even with no services.
+              example:
+                ok: true
+                data:
+                  services:
+                    - service_id: 812
+                      status: active
+                      build: done
+                      power: running
+                      plan_id: linux-2gb
+                      location: NBO2
+                      os_id: ubuntu-24.04
+                      cycle: monthly
+                      hostname: web1.example.com
+                      reference: order-1042
+                      ipv4: 203.0.113.25
+                      ipv6: "2001:db8:25::2"
+                      ipv6_subnet: "2001:db8:25::/64"
+                      username: ubuntu
+                      created: "2026-12-17"
+                      next_due: "2027-01-17"
+                  page: 1
+                  pages: 1
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [Services]
+      operationId: createService
+      summary: Create service
+      description: |
+        Orders one server, pays the first invoice from your prepaid credit and queues the build.
+        Returns the service and its password. **The password is in this response only.** Store it
+        before you do anything else. Scope: `full`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateServiceRequest" }
+            example:
+              plan_id: linux-2gb
+              location: NBO2
+              os_id: ubuntu-24.04
+              cycle: monthly
+              hostname: web1.example.com
+              reference: order-1042
+      responses:
+        "200":
+          description: Ordered and paid. The build is queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data:
+                    type: object
+                    required: [service, password]
+                    properties:
+                      service: { $ref: "#/components/schemas/Service" }
+                      password:
+                        type: string
+                        description: The server password. Returned in this response only.
+              example:
+                ok: true
+                data:
+                  service:
+                    service_id: 812
+                    status: pending
+                    build: queued
+                    power: unknown
+                    plan_id: linux-2gb
+                    location: NBO2
+                    os_id: ubuntu-24.04
+                    cycle: monthly
+                    hostname: web1.example.com
+                    reference: order-1042
+                    ipv4: null
+                    ipv6: null
+                    ipv6_subnet: null
+                    username: null
+                    created: "2026-12-17"
+                    next_due: "2027-01-17"
+                  password: GxDeErMVSyQG8cn6m3QC
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402":
+          description: Your prepaid credit does not cover the first invoice. Top up, then retry with a new Idempotency-Key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                ok: false
+                error: { code: insufficient_credit, message: Not enough prepaid credit for this order. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/services/{service_id}:
+    get:
+      tags: [Services]
+      operationId: getService
+      summary: Get service
+      description: |
+        One service. A service that does not exist and a service on another account both return
+        `404 not_found`. Scope: `read`.
+      parameters:
+        - $ref: "#/components/parameters/ServiceId"
+      responses:
+        "200":
+          description: The service.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data: { $ref: "#/components/schemas/Service" }
+              example:
+                ok: true
+                data:
+                  service_id: 812
+                  status: active
+                  build: done
+                  power: running
+                  plan_id: linux-2gb
+                  location: NBO2
+                  os_id: ubuntu-24.04
+                  cycle: monthly
+                  hostname: web1.example.com
+                  reference: order-1042
+                  ipv4: 203.0.113.25
+                  ipv6: "2001:db8:25::2"
+                  ipv6_subnet: "2001:db8:25::/64"
+                  username: ubuntu
+                  created: "2026-12-17"
+                  next_due: "2027-01-17"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/services/{service_id}/actions:
+    post:
+      tags: [Services]
+      operationId: serviceAction
+      summary: Run a service action
+      description: |
+        Reboot, start, stop, suspend, unsuspend, reset the password, or cancel. Actions are queued
+        and usually complete within a minute or two. `reset_password` returns the new password in
+        this response only, before the server has applied it. Scope: `full`.
+      parameters:
+        - $ref: "#/components/parameters/ServiceId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActionRequest" }
+            example: { action: reboot }
+      responses:
+        "200":
+          description: The action was accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, data]
+                properties:
+                  ok: { type: boolean, const: true }
+                  data:
+                    type: object
+                    required: [service]
+                    properties:
+                      service: { $ref: "#/components/schemas/Service" }
+                      password:
+                        type: string
+                        description: Only for `reset_password`. The new password, returned in this response only.
+              examples:
+                reboot:
+                  summary: reboot
+                  value:
+                    ok: true
+                    data:
+                      service:
+                        service_id: 812
+                        status: active
+                        build: done
+                        power: running
+                        plan_id: linux-2gb
+                        location: NBO2
+                        os_id: ubuntu-24.04
+                        cycle: monthly
+                        hostname: web1.example.com
+                        reference: order-1042
+                        ipv4: 203.0.113.25
+                        ipv6: "2001:db8:25::2"
+                        ipv6_subnet: "2001:db8:25::/64"
+                        username: ubuntu
+                        created: "2026-12-17"
+                        next_due: "2027-01-17"
+                reset_password:
+                  summary: reset_password
+                  value:
+                    ok: true
+                    data:
+                      service:
+                        service_id: 812
+                        status: active
+                        build: done
+                        power: running
+                        plan_id: linux-2gb
+                        location: NBO2
+                        os_id: ubuntu-24.04
+                        cycle: monthly
+                        hostname: web1.example.com
+                        reference: order-1042
+                        ipv4: 203.0.113.25
+                        ipv6: "2001:db8:25::2"
+                        ipv6_subnet: "2001:db8:25::/64"
+                        username: ubuntu
+                        created: "2026-12-17"
+                        next_due: "2027-01-17"
+                      password: Kp4mWq7ZtR2nXc9bHs
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    LsKey:
+      type: apiKey
+      in: header
+      name: X-LS-Key
+      description: Your key id, `lsk_` followed by 24 lowercase hex characters. The key id is not secret.
+    LsTimestamp:
+      type: apiKey
+      in: header
+      name: X-LS-Timestamp
+      description: The current time in Unix seconds. Rejected when more than 300 seconds from Lineserve's clock.
+    LsNonce:
+      type: apiKey
+      in: header
+      name: X-LS-Nonce
+      description: 32 lowercase hex characters, random for every request. Each nonce is accepted once.
+    LsSignature:
+      type: apiKey
+      in: header
+      name: X-LS-Signature
+      description: |
+        Lowercase hex HMAC-SHA256 of
+        `METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + NONCE + "\n" + hex(SHA256(body))`,
+        keyed with your whole secret (`lss_` prefix included). PATH is the `/v1/...` part plus any
+        query string. A GET has an empty body, so its body hash is the SHA-256 of the empty string.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Required on every POST. 8 to 64 characters from `A-Z a-z 0-9 _ -`. The same key with the
+        same request within 24 hours returns the first response again. Use a new key for each new request.
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{8,64}$", minLength: 8, maxLength: 64 }
+      example: order-1042-attempt-1
+    ServiceId:
+      name: service_id
+      in: path
+      required: true
+      description: The service id from the create response or the service list.
+      schema: { type: integer, minimum: 1, maximum: 9999999999 }
+      example: 812
+  responses:
+    BadRequest:
+      description: The request is malformed, has unknown or missing fields, or names something the catalog does not sell.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            ok: false
+            error: { code: invalid_request, message: "Unknown field: extra." }
+    Unauthorized:
+      description: The signature, key id, timestamp or nonce was rejected.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            auth_failed:
+              summary: auth_failed
+              value: { ok: false, error: { code: auth_failed, message: Authentication failed. } }
+            stale_timestamp:
+              summary: stale_timestamp
+              value: { ok: false, error: { code: stale_timestamp, message: X-LS-Timestamp is more than 300 seconds from server time. } }
+            replay:
+              summary: replay
+              value: { ok: false, error: { code: replay, message: This nonce was already used. } }
+    Forbidden:
+      description: The key may not do this (read-only key, address not on the key's allowlist, account disabled), or the key is frozen.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            forbidden:
+              summary: forbidden
+              value: { ok: false, error: { code: forbidden, message: This key is read-only. } }
+            key_frozen:
+              summary: key_frozen
+              value: { ok: false, error: { code: key_frozen, message: This key is frozen. Contact Lineserve support. } }
+    NotFound:
+      description: No such endpoint, or no such service on your account.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, error: { code: not_found, message: No such service. } }
+    Conflict:
+      description: An Idempotency-Key conflict, or the service is not in a state that allows the action.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            idempotency_conflict:
+              summary: idempotency_conflict
+              value: { ok: false, error: { code: idempotency_conflict, message: This Idempotency-Key was used with a different request. } }
+            invalid_state:
+              summary: invalid_state
+              value: { ok: false, error: { code: invalid_state, message: This service is suspended by Lineserve. Contact Lineserve support. } }
+    TooManyRequests:
+      description: A limit was reached. Wait the number of seconds in Retry-After.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, error: { code: limit_exceeded, message: Hourly create limit reached. } }
+    Unavailable:
+      description: Lineserve could not complete the request. Retry later with the same Idempotency-Key.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { ok: false, error: { code: unavailable, message: The service is temporarily unavailable. Try again later. } }
+  schemas:
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, const: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable, machine-readable code. Branch on this, not on the message.
+              enum:
+                - invalid_request
+                - auth_failed
+                - stale_timestamp
+                - replay
+                - insufficient_credit
+                - forbidden
+                - key_frozen
+                - not_found
+                - idempotency_conflict
+                - invalid_state
+                - limit_exceeded
+                - unavailable
+            message:
+              type: string
+              description: A short English explanation. It may change; do not parse it.
+    Account:
+      type: object
+      required: [name, currency, credit, limits, usage]
+      properties:
+        name: { type: string, description: Your company name, or your name when the account has no company. }
+        currency: { type: string, description: Your account currency code, for example KES, NGN, TZS or USD. }
+        credit: { type: number, description: Prepaid credit available, in your account currency. }
+        limits:
+          type: object
+          required: [max_active, creates_per_hour, creates_per_day, spend_per_day]
+          properties:
+            max_active: { type: integer, description: Most services you can hold that are not cancelled. }
+            creates_per_hour: { type: integer, description: Most create calls per hour. }
+            creates_per_day: { type: integer, description: Most create calls per 24 hours. }
+            spend_per_day: { type: number, description: Most you can spend on new orders per 24 hours, in your account currency. }
+        usage:
+          type: object
+          required: [active, creates_today, spend_today]
+          properties:
+            active: { type: integer, description: Services counted against max_active. }
+            creates_today: { type: integer, description: Create calls in the last 24 hours. }
+            spend_today: { type: number, description: Spent on new orders in the last 24 hours, in your account currency. }
+    Catalog:
+      type: object
+      required: [currency, plans, locations, os]
+      properties:
+        currency: { type: string, description: The currency of every price below. }
+        plans:
+          type: array
+          items: { $ref: "#/components/schemas/Plan" }
+        locations:
+          type: array
+          items: { $ref: "#/components/schemas/Location" }
+        os:
+          type: array
+          items: { $ref: "#/components/schemas/OperatingSystem" }
+    Plan:
+      type: object
+      required: [plan_id, name, kind, vcpu, ram_mb, disk_gb, prices]
+      properties:
+        plan_id: { type: string, example: linux-2gb }
+        name: { type: string, example: Linux VPS 2 GB }
+        kind: { type: string, enum: [linux, windows], description: Which operating systems fit this plan. }
+        vcpu: { type: integer }
+        ram_mb: { type: integer }
+        disk_gb: { type: integer }
+        prices:
+          type: object
+          description: Price per billing cycle after your discount. A cycle that is missing is not sold.
+          properties:
+            monthly: { type: number }
+            quarterly: { type: number }
+            semiannually: { type: number }
+            annually: { type: number }
+    Location:
+      type: object
+      required: [code, name, windows]
+      properties:
+        code: { type: string, enum: [NBO2, LOS1, DAR1] }
+        name: { type: string, example: "Nairobi, Kenya" }
+        windows: { type: boolean, description: Whether Windows plans can be ordered here. }
+    OperatingSystem:
+      type: object
+      required: [os_id, label, kind]
+      properties:
+        os_id: { type: string, example: ubuntu-24.04 }
+        label: { type: string, example: Ubuntu 24.04 LTS }
+        kind: { type: string, enum: [linux, windows], description: Must match the plan's kind. }
+    Service:
+      type: object
+      required: [service_id, status, build, power, plan_id, location, os_id, cycle, hostname, reference,
+                 ipv4, ipv6, ipv6_subnet, username, created, next_due]
+      properties:
+        service_id: { type: integer, description: Lineserve's id for the service. Use it in every later call. }
+        status:
+          type: string
+          enum: [pending, active, suspended, cancelled]
+          description: |
+            `pending` until the order is set up, then `active`. `suspended` when you suspended it or
+            when Lineserve did. `cancelled` once a cancellation was requested or the service ended.
+        build:
+          type: [string, "null"]
+          enum: [queued, building, done, failed, null]
+          description: Progress of the first build. `null` when no build is recorded.
+        power:
+          type: string
+          enum: [running, stopped, unknown]
+          description: Last known power state. It can be a few minutes old; it is `unknown` until the server is built.
+        plan_id: { type: [string, "null"], description: "`null` only if the service no longer matches a catalog plan." }
+        location: { type: [string, "null"] }
+        os_id: { type: [string, "null"] }
+        cycle:
+          type: [string, "null"]
+          enum: [monthly, quarterly, semiannually, annually, null]
+        hostname: { type: string, description: The hostname you ordered, in lower case. }
+        reference: { type: string, description: Your own reference from the create call. Empty string when you sent none. }
+        ipv4: { type: [string, "null"], description: Main IPv4 address. `null` until the server is built. }
+        ipv6: { type: [string, "null"], description: Main IPv6 address. `null` until the server is built. }
+        ipv6_subnet: { type: [string, "null"], description: "The routed IPv6 subnet, for example `2001:db8:25::/64`." }
+        username: { type: [string, "null"], description: "The login user, for example `ubuntu` or `Administrator`. `null` until the server is built." }
+        created: { type: [string, "null"], format: date, description: Order date, YYYY-MM-DD. }
+        next_due: { type: [string, "null"], format: date, description: Next renewal date, YYYY-MM-DD. }
+    CreateServiceRequest:
+      type: object
+      additionalProperties: false
+      required: [plan_id, location, os_id, cycle, hostname]
+      description: A JSON object with exactly these fields. Unknown fields are rejected. Every value is a string, except `reference`, which may also be null.
+      properties:
+        plan_id: { type: string, maxLength: 64, description: A plan_id from the catalog. }
+        location:
+          type: string
+          maxLength: 8
+          description: A location code from the catalog. Windows plans need a location with `windows` true.
+        os_id: { type: string, maxLength: 64, description: An os_id from the catalog whose kind matches the plan's kind. }
+        cycle:
+          type: string
+          enum: [monthly, quarterly, semiannually, annually]
+          description: A cycle the plan has a price for.
+        hostname:
+          type: string
+          maxLength: 253
+          description: |
+            One DNS label of up to 63 characters (`web1`) or a fully qualified name of up to 253
+            characters (`web1.example.com`). Letters, digits and hyphens; no leading or trailing hyphen
+            in a label; no trailing dot. Stored in lower case.
+        reference:
+          type: [string, "null"]
+          maxLength: 64
+          description: Your own id for this order, up to 64 printable ASCII characters. Optional.
+    ActionRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [reboot, start, stop, suspend, unsuspend, reset_password, cancel]

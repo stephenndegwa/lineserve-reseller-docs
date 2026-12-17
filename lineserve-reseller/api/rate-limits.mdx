@@ -1,0 +1,67 @@
+---
+title: "Rate limits"
+description: "Account limits, action limits, and how a key gets blocked or frozen."
+---
+
+The limits keep a leaked key from running up a bill or flooding the platform. When you reach one, you get `429 limit_exceeded` with a `Retry-After` header in seconds.
+
+<Warning>
+Honour `Retry-After`. A `429 limit_exceeded` is refused but does not count toward freezing the key. Every `403 forbidden` on an authenticated request does, and **three within 10 minutes freeze the key**.
+</Warning>
+
+## Account limits
+
+Your own values are in `limits` on [`GET /v1/account`](/lineserve-reseller/api/endpoints/get-account), with your current usage in `usage`. Typical starting values:
+
+| Limit | Starting value | `Retry-After` |
+|---|---|---|
+| Active services (`max_active`) | 25 | 3600 |
+| Creates per hour (`creates_per_hour`) | 10 | 900 |
+| Creates per 24 hours (`creates_per_day`) | 30 | 3600 |
+| Spend on new orders per 24 hours (`spend_per_day`) | Set per account, shown in your account currency | 3600 |
+
+- "Active" means every service that is not cancelled and is pending, active or suspended. Services you suspended still count.
+- The hour and day windows are rolling, not calendar days.
+- Every create call that passes the checks counts toward the create limits, even if the order then fails.
+- The spend check adds the price of the new order to what you spent in the last 24 hours.
+
+Need more? Open a [support ticket](https://cloud.lineserve.net/submitticket.php). Lineserve raises limits as your account builds a track record.
+
+## Prepaid credit
+
+Orders are paid from prepaid credit only. If your credit is below the first invoice, the create call fails with `402 insufficient_credit` and nothing is charged. This is not a rate limit and does not count as a refusal. Top up, then send the order with a new Idempotency-Key.
+
+## One order at a time
+
+Lineserve processes one create per account at a time. A second create sent while the first is running may get `503 unavailable` ("Another order for this account is being processed"). Send creates one after another, not in parallel. A retry with the same Idempotency-Key is safe.
+
+## Action limits
+
+| Limit | Value | `Retry-After` |
+|---|---|---|
+| Actions on one service | 30 per hour | 900 |
+| Actions by one key | 300 per hour | 900 |
+| `reboot`, `stop`, `start` on one service | 10 each per 24 hours | 3600 |
+| `reset_password` on one service | 3 per 24 hours | 3600 |
+
+`suspend` counts as a `stop`, and `unsuspend` counts as a `start`. The per-service daily counts are shared with the Lineserve client area.
+
+## Failed authentication
+
+Ten failed authentications in one minute block the sending address, or the key id, for **15 minutes**. A failure is a bad signature, an unknown key id, a stale timestamp or a reused nonce. During the block every request gets `429 limit_exceeded` with the remaining seconds in `Retry-After`, even a correct one. This block does not freeze the key.
+
+## Frozen keys
+
+A key is frozen after **three `403 forbidden` replies within 10 minutes** on signed, accepted requests: a `read` key calling a POST endpoint, a request from an address not on the allowlist, or a request while the account is not active.
+
+`429 limit_exceeded` does not count toward freezing. Wait for `Retry-After` and try again.
+
+A frozen key gets `403 key_frozen` on every request until Lineserve unfreezes it. Open a [support ticket](https://cloud.lineserve.net/submitticket.php) and say what your system was doing. Your other keys keep working.
+
+## Good client behaviour
+
+- Read `Retry-After` and wait at least that long.
+- Don't retry `401` or `403` automatically. Fix the cause.
+- Poll build progress every 15 to 30 seconds, not faster.
+- Cache the catalog for a few minutes rather than fetching it before every order.
+- Check `usage` against `limits` on `GET /v1/account` before a batch of orders.

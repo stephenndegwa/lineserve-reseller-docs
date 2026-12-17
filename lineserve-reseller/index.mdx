@@ -1,0 +1,47 @@
+---
+title: "Lineserve reseller programme"
+description: "Sell Lineserve Linux and Windows VPS from your own WHMCS, with servers built automatically a few minutes after your customer pays."
+---
+
+The Lineserve reseller module connects your WHMCS to your Lineserve account. When your customer pays you, your WHMCS orders the server from Lineserve, pays for it from your prepaid Lineserve credit, and fills in the IP addresses once the build finishes. Your customer deals only with you.
+
+## What you can sell
+
+| | |
+|---|---|
+| **Plans** | Linux VPS 2, 4, 8 and 16 GB. Windows VPS 2, 4, 8 and 16 GB. |
+| **Locations** | Nairobi, Kenya (`NBO2`). Lagos, Nigeria (`LOS1`). Dar es Salaam, Tanzania (`DAR1`). |
+| **Operating systems** | Ubuntu, Debian, AlmaLinux, Rocky Linux and other Linux distributions, plus Windows Server 2022. The live list comes from the catalogue. |
+| **Billing cycles** | Monthly, Quarterly, Semi-Annually, Annually |
+
+Windows is sold in Nairobi and Lagos. Dar es Salaam is Linux only for now.
+
+You pay the reseller price: your discount is **10%** from approval, **15%** once you spend US$500 a month, and **20%** at US$1,500 a month. You set your own retail prices in WHMCS.
+
+## Start here
+
+<Columns cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/lineserve-reseller/quickstart">
+    From approved account to first paid order in about 15 minutes.
+  </Card>
+  <Card title="How it works" icon="diagram-project" href="/lineserve-reseller/how-it-works">
+    What happens between your customer's payment and a running server.
+  </Card>
+  <Card title="Install the module" icon="puzzle-piece" href="/lineserve-reseller/install-module">
+    Download, check and install the WHMCS module.
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/lineserve-reseller/troubleshooting">
+    Every error code and what to do about it.
+  </Card>
+</Columns>
+
+## What you need
+
+- An approved Lineserve reseller account, with you as the account owner
+- Two-step verification turned on for your Lineserve login
+- WHMCS 8 on PHP 8.1 or newer, with the WHMCS cron running every 5 minutes
+- Prepaid credit on your Lineserve account
+
+<Note>
+Building your own integration instead of using WHMCS? The [API reference](/lineserve-reseller/api/introduction) documents every endpoint the module uses.
+</Note>

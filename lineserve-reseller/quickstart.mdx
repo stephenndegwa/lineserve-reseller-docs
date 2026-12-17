@@ -1,0 +1,45 @@
+---
+title: "Quickstart"
+description: "Connect your WHMCS to Lineserve and sell your first server."
+---
+
+This page takes you from an approved reseller account to a working product. Each step links to a page with more detail.
+
+<Steps>
+  <Step title="Turn on two-step verification">
+    Log in to the [Lineserve client area](https://cloud.lineserve.net/clientarea.php) as the account owner. Open **Security settings** and turn on two-step verification. You can't create API keys without it.
+  </Step>
+  <Step title="Add prepaid credit">
+    Every order is paid from your credit. Click **Add funds** on the Reseller API page, or see [Billing, credit and renewals](/lineserve-reseller/billing-credit-and-renewals).
+  </Step>
+  <Step title="Create an API key">
+    Open **Services > Reseller API**, then the **API keys** tab. Click **Create key**, choose scope **Full**, and put your WHMCS server's public IP address in the IP allowlist. Copy the key id and the secret straight away: the secret is shown only once. See [API keys](/lineserve-reseller/api-keys).
+  </Step>
+  <Step title="Install the module">
+    On the **Connect your WHMCS** tab, download the module zip and check its SHA-256. Unzip it into your WHMCS root. It adds `modules/servers/lineserve/`. See [Install the module](/lineserve-reseller/install-module).
+  </Step>
+  <Step title="Add the server in WHMCS">
+    In WHMCS go to **System Settings > Servers > Add New Server** and fill in:
+
+    | Field | Value |
+    |---|---|
+    | Hostname | `cloud.lineserve.net` |
+    | Module | Lineserve |
+    | Username | your key id (`lsk_…`) |
+    | Password | your secret (`lss_…`) |
+    | Access Hash | `https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php` |
+    | Secure | ticked |
+
+    Click **Test Connection**. It must succeed before you go on. See [Add the server](/lineserve-reseller/add-server).
+  </Step>
+  <Step title="Create a product">
+    Create a **Server/VPS** product, set the module to **Lineserve**, and pick a plan, location and operating system. Set it to set up automatically on first payment. See [Create products](/lineserve-reseller/create-products).
+  </Step>
+  <Step title="Place a test order">
+    Order the product from your own storefront and pay for it. WHMCS runs Create, Lineserve takes the price from your credit, and the server is ready a few minutes later. The IP addresses appear on the service once the build finishes.
+  </Step>
+</Steps>
+
+<Check>
+A real test order spends real credit. Cancel the test service from WHMCS when you are done: see [Suspend and cancel](/lineserve-reseller/suspend-and-cancel).
+</Check>

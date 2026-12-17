@@ -1,0 +1,210 @@
+---
+title: "Node.js sample"
+sidebarTitle: "Node.js"
+description: "A complete Node.js client: signing, idempotency and error handling."
+---
+
+A small client you can copy into your project. It signs every request, makes a fresh nonce and timestamp for each call, sends the `Idempotency-Key` on POST, and turns API errors into one exception type.
+
+**Requirements:** Node.js 18 or newer (for the built-in `fetch`). No npm packages. It is an ES module, so save it as `lineserve.mjs`.
+
+## Check the signing first
+
+The file has a self-test that checks the signing code against the [test vectors](/lineserve-reseller/api/authentication#test-vectors). It makes no network calls.
+
+```bash
+node lineserve.mjs --self-test
+```
+
+```text
+vector 1: ok
+vector 2: ok
+```
+
+## Run it
+
+Set your key in the environment, never in the file:
+
+```bash
+LINESERVE_KEY_ID=lsk_... LINESERVE_SECRET=lss_... node lineserve.mjs
+```
+
+Run as a script, it shows your account and then **orders a real server**, paying from your credit. Edit the order at the bottom of the file first, or use it as a library.
+
+## Use it as a library
+
+```javascript
+import { LineserveClient, LineserveError, newIdempotencyKey } from "./lineserve.mjs";
+
+const api = new LineserveClient(process.env.LINESERVE_KEY_ID, process.env.LINESERVE_SECRET);
+
+const catalog = await api.catalog();
+const service = await api.service(812);
+const page2 = await api.services(2);
+
+// Always store the idempotency key with your order before sending.
+const key = newIdempotencyKey();
+const result = await api.createService({
+  plan_id: "linux-2gb", location: "NBO2", os_id: "ubuntu-24.04",
+  cycle: "monthly", hostname: "web1.example.com", reference: "order-1042",
+}, key);
+const password = result.password; // shown once: save it now
+
+const reset = await api.action(812, "reset_password", newIdempotencyKey());
+```
+
+## Handling errors
+
+The client raises one error type with the API `code`, the HTTP status and `Retry-After`. Decide on the code:
+
+| `code` | What your code should do |
+|---|---|
+| `network`, `unavailable` | Retry the same request with the **same** Idempotency-Key, with back-off. |
+| `limit_exceeded` | Wait `Retry-After` seconds, then retry with the **same** key. Retrying sooner is refused again. |
+| `insufficient_credit` | Stop. Top up, then send the order with a **new** key. |
+| `idempotency_conflict` | Stop. Look the service up by `reference` ([how](/lineserve-reseller/api/idempotency#when-a-create-ends-in-409-idempotency_conflict)). |
+| `invalid_request`, `invalid_state`, `not_found` | Stop. Fix the request or read the service first. A new attempt needs a **new** key. |
+| `auth_failed`, `stale_timestamp`, `forbidden`, `key_frozen` | Stop and alert a person. Retrying makes it worse. |
+| `replay` | Retry once; the client makes a new nonce for every call. |
+
+See [Errors](/lineserve-reseller/api/errors) for every code.
+
+## The client
+
+```javascript lineserve.mjs
+// Lineserve reseller API client (Node.js 18+, no dependencies).
+//
+//   LINESERVE_KEY_ID=lsk_... LINESERVE_SECRET=lss_... node lineserve.mjs
+//   node lineserve.mjs --self-test     checks the signing code against the published test vectors (no network)
+
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+export const BASE_URL = "https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php";
+
+export class LineserveError extends Error {
+  constructor(code, message, httpStatus = 0, retryAfter = null) {
+    super(message);
+    this.code = code; // API error code, or "network" / "bad_response"
+    this.httpStatus = httpStatus;
+    this.retryAfter = retryAfter; // seconds, from Retry-After (429 only)
+  }
+}
+
+// hex(HMAC-SHA256(secret, METHOD\nPATH\nTIMESTAMP\nNONCE\nhex(SHA256(body))))
+export function sign(secret, method, path, timestamp, nonce, body) {
+  const bodyHash = createHash("sha256").update(body).digest("hex");
+  const toSign = [method.toUpperCase(), path, timestamp, nonce, bodyHash].join("\n");
+  // The HMAC key is the whole secret string, lss_ prefix included.
+  return createHmac("sha256", secret).update(toSign).digest("hex");
+}
+
+export function newIdempotencyKey() {
+  return "idem-" + randomBytes(16).toString("hex");
+}
+
+export class LineserveClient {
+  constructor(keyId, secret, baseUrl = BASE_URL) {
+    if (!/^lsk_[0-9a-f]{24}$/.test(keyId) || !/^lss_[0-9a-f]{64}$/.test(secret)) {
+      throw new Error("Malformed key id or secret.");
+    }
+    this.keyId = keyId;
+    this.secret = secret;
+    this.baseUrl = baseUrl;
+  }
+
+  account() { return this.request("GET", "/v1/account"); }
+  catalog() { return this.request("GET", "/v1/catalog"); }
+  services(page = 1) { return this.request("GET", `/v1/services?page=${page}`); }
+  service(id) { return this.request("GET", `/v1/services/${id}`); }
+
+  // Keep idempotencyKey and send the same key again after a network error or a 5xx.
+  createService(order, idempotencyKey) {
+    return this.request("POST", "/v1/services", order, idempotencyKey);
+  }
+
+  action(id, action, idempotencyKey) {
+    return this.request("POST", `/v1/services/${id}/actions`, { action }, idempotencyKey);
+  }
+
+  // Signs and sends one request. Resolves to the "data" object, or rejects with LineserveError.
+  async request(method, path, body = null, idempotencyKey = null) {
+    // Encode the body once. These exact bytes are both signed and sent.
+    const raw = body === null ? "" : JSON.stringify(body);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const nonce = randomBytes(16).toString("hex");
+    const headers = {
+      Accept: "application/json",
+      "X-LS-Key": this.keyId,
+      "X-LS-Timestamp": timestamp,
+      "X-LS-Nonce": nonce,
+      "X-LS-Signature": sign(this.secret, method, path, timestamp, nonce, raw),
+    };
+    if (method === "POST") {
+      headers["Content-Type"] = "application/json";
+      headers["Idempotency-Key"] = idempotencyKey;
+    }
+    let res;
+    try {
+      res = await fetch(this.baseUrl + path, {
+        method,
+        headers,
+        body: method === "POST" ? raw : undefined,
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch (e) {
+      throw new LineserveError("network", `Could not reach the API: ${e.message}`);
+    }
+    const ra = res.headers.get("retry-after");
+    const retryAfter = ra && /^\d+$/.test(ra) ? Number(ra) : null;
+    let payload;
+    try {
+      payload = await res.json();
+    } catch {
+      throw new LineserveError("bad_response", `Unexpected response (HTTP ${res.status}).`, res.status, retryAfter);
+    }
+    if (payload.ok !== true) {
+      const err = payload.error ?? {};
+      throw new LineserveError(err.code ?? "bad_response", err.message ?? "", res.status, retryAfter);
+    }
+    return payload.data;
+  }
+}
+
+function selfTest() {
+  const secret = "lss_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const body =
+    '{"plan_id":"vps-2g","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly",' +
+    '"hostname":"web1.example.com","reference":"1042"}';
+  const v1 = sign(secret, "POST", "/v1/services", "1765929600", "00112233445566778899aabbccddeeff", body);
+  const v2 = sign(secret, "GET", "/v1/services?page=2", "1765929600", "ffeeddccbbaa99887766554433221100", "");
+  const ok1 = v1 === "56ea9117de5259bc193f3d421e2c8a7d564c667007866076cc41dbd55e52a9de";
+  const ok2 = v2 === "69cfb33e26f2cc3e7f0799e3b618942013fa1c80e378a8ea5e3aa6913ef2d305";
+  console.log("vector 1:", ok1 ? "ok" : `FAIL (${v1})`);
+  console.log("vector 2:", ok2 ? "ok" : `FAIL (${v2})`);
+  return ok1 && ok2 ? 0 : 1;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "--self-test") process.exit(selfTest());
+  const api = new LineserveClient(process.env.LINESERVE_KEY_ID ?? "", process.env.LINESERVE_SECRET ?? "");
+  try {
+    const account = await api.account();
+    console.log(`${account.name}: credit ${account.credit.toFixed(2)} ${account.currency}`);
+
+    // Order a server. Store the idempotency key with your own order before you send.
+    const key = newIdempotencyKey();
+    const order = {
+      plan_id: "linux-2gb", location: "NBO2", os_id: "ubuntu-24.04",
+      cycle: "monthly", hostname: "web1.example.com", reference: "order-1042",
+    };
+    const created = await api.createService(order, key);
+    console.log(`service ${created.service.service_id}, password ${created.password}`);
+  } catch (e) {
+    if (!(e instanceof LineserveError)) throw e;
+    console.error(`Lineserve error ${e.code} (HTTP ${e.httpStatus}): ${e.message}`);
+    if (e.retryAfter !== null) console.error(`Retry after ${e.retryAfter} seconds.`);
+    process.exit(1);
+  }
+}
+```

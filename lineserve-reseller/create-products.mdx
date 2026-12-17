@@ -1,0 +1,109 @@
+---
+title: "Create products"
+description: "Set up WHMCS products that order Lineserve servers, and let customers choose the location and operating system."
+---
+
+Each WHMCS product maps to one Lineserve plan. You choose the default location and operating system on the product, and you can let customers pick their own with configurable options.
+
+## Create the product
+
+<Steps>
+  <Step title="Start a new product">
+    In WHMCS go to **System Settings > Products/Services > Create a New Product**. Choose product type **Server/VPS**, pick a product group, and give it a name your customers will see.
+  </Step>
+  <Step title="Module settings">
+    On the **Module Settings** tab, set **Module** to **Lineserve** and **Server Group** to the group that holds your Lineserve server. Then fill in:
+
+    | Setting | What to choose |
+    |---|---|
+    | **Plan** | A Lineserve plan, for example *Linux VPS 4 GB (linux, 2 vCPU, 4096 MB RAM, 80 GB disk)* |
+    | **Location** | The default location: `NBO2`, `LOS1` or `DAR1` |
+    | **Operating System** | The default OS. It must match the plan: a Linux OS for a Linux plan, Windows for a Windows plan |
+    | **Welcome email when built** | Optional. The name of a product email template to send once the server has its IP addresses |
+
+    The lists come from the Lineserve catalogue and are cached for 10 minutes.
+  </Step>
+  <Step title="Set it up on payment">
+    Still on **Module Settings**, choose **Automatically setup the product as soon as the first payment is received**. Your customer's server is then ordered the moment they pay.
+  </Step>
+  <Step title="Pricing">
+    On the **Pricing** tab, offer only **Monthly**, **Quarterly**, **Semi-Annually** and **Annually**. Lineserve doesn't sell other cycles, and Create refuses them. Set your own retail prices: your cost is the reseller price in the catalogue.
+  </Step>
+</Steps>
+
+## Plans
+
+| Plan | vCPU | RAM | Disk |
+|---|---|---|---|
+| Linux VPS 2 GB | 1 | 2 GB | 40 GB |
+| Linux VPS 4 GB | 2 | 4 GB | 80 GB |
+| Linux VPS 8 GB | 4 | 8 GB | 160 GB |
+| Linux VPS 16 GB | 6 | 16 GB | 320 GB |
+| Windows VPS 2 GB | 1 | 2 GB | 40 GB |
+| Windows VPS 4 GB | 2 | 4 GB | 80 GB |
+| Windows VPS 8 GB | 4 | 8 GB | 160 GB |
+| Windows VPS 16 GB | 6 | 16 GB | 320 GB |
+
+The **Plan** list on the Module Settings tab is the source of truth for specs and availability. Your reseller prices are in the catalogue: see [Get catalogue](/lineserve-reseller/api/endpoints/get-catalog).
+
+## The welcome email
+
+WHMCS normally sends its welcome email as soon as Create succeeds. At that moment the server is still building and has no IP address yet.
+
+To send the details once the server is ready:
+
+1. Create a product email template (for example `Lineserve VPS Ready`) that uses `{$service_dedicated_ip}`, `{$service_assigned_ips}`, `{$service_username}` and `{$service_password}`.
+2. Enter its exact name in **Welcome email when built**.
+3. On the product's **Details** tab, set **Welcome Email** to **None**.
+
+The module sends your template once, when the build is done and the IPv4 address is known.
+
+## Let customers choose the location or OS
+
+Add a configurable option group to the product, with options named exactly `Location` and `Operating System`. They override the defaults on the Module Settings tab.
+
+<Tabs>
+  <Tab title="Location">
+    Option name: `Location`. Type: dropdown. One sub-option per location, named `CODE|Label`:
+
+    ```
+    NBO2|Nairobi, Kenya
+    LOS1|Lagos, Nigeria
+    DAR1|Dar es Salaam, Tanzania
+    ```
+
+    WHMCS shows the customer only the part after the `|`.
+  </Tab>
+  <Tab title="Operating System">
+    Option name: `Operating System`. Type: dropdown. One sub-option per OS, named `os_id|Label`, or just the exact catalogue label:
+
+    ```
+    ubuntu-24.04|Ubuntu 24.04 LTS
+    ubuntu-22.04|Ubuntu 22.04 LTS
+    debian-12|Debian 12 (Bookworm)
+    almalinux-9|AlmaLinux 9
+    ```
+
+    Take the ids from the **Operating System** list on the Module Settings tab, or from the catalogue. The ids above are examples: the catalogue lists every OS on offer.
+  </Tab>
+</Tabs>
+
+You can price sub-options at zero, or charge extra for a location if you want to.
+
+<Warning>
+**Keep Linux and Windows in separate option groups.** An OS must match the plan's kind. A Windows OS on a Linux plan, or the reverse, is refused at Create and the service stays Pending. Attach a Linux-only OS group to Linux products and a Windows-only group to Windows products.
+</Warning>
+
+### Windows and Dar es Salaam
+
+Windows is not sold in Dar es Salaam (`DAR1`) for now. The catalogue marks each location as Windows or Linux only. The module checks this twice:
+
+- **At checkout**: a Windows order in a Linux-only location is stopped with a message asking the customer to choose another location or a Linux OS.
+- **At Create**: the order is refused before anything is charged.
+
+The simplest setup is to leave `DAR1` out of the Location option on Windows products.
+
+## Hostname and password
+
+- **Hostname**: the module uses the hostname your customer types on the order form (the WHMCS domain field). If it is empty or not a valid hostname, the server is named `vps-<your WHMCS service id>`.
+- **Password**: Lineserve generates the first password and the module saves it on the service. A password your customer typed at checkout is not used.

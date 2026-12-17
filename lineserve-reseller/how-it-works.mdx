@@ -1,0 +1,51 @@
+---
+title: "How it works"
+description: "What happens between your customer's payment and a running server, and who owns what."
+---
+
+## The order flow
+
+<Steps>
+  <Step title="Your customer pays you">
+    Your customer orders a Lineserve product from your WHMCS storefront and pays your invoice at your price.
+  </Step>
+  <Step title="Your WHMCS runs Create">
+    Because the product is set to set up on first payment, WHMCS calls the Lineserve module. The module sends one signed order to Lineserve: plan, location, operating system, billing cycle, the hostname your customer entered, and your WHMCS service id as a reference.
+  </Step>
+  <Step title="Lineserve charges your credit">
+    Lineserve checks your limits, then pays the order from your prepaid credit at your reseller price. If your credit is short, the order is refused and nothing is charged. If the order fails after that, it is cancelled and its credit returned.
+  </Step>
+  <Step title="The server builds">
+    Lineserve answers straight away with the new service and its first password. The module saves the password on your WHMCS service. The build finishes a few minutes later.
+  </Step>
+  <Step title="IP addresses arrive">
+    The WHMCS cron asks Lineserve for the status of new services. When the build is done, the module copies the IPv4 address, the IPv6 address and subnet, and the username into the WHMCS service, and can send your own welcome email.
+  </Step>
+</Steps>
+
+## Who owns what
+
+| | You | Lineserve |
+|---|---|---|
+| Your customer's account, invoices and prices | Yes | Never sees them |
+| Customer support for your customers | Yes | Supports you |
+| The server, network and hardware | | Yes |
+| Billing | Bills your customer | Bills you, from prepaid credit |
+| Abuse reports on your customers' servers | Act within 24 hours | Sends reports to you |
+
+Your customers never become Lineserve clients. Lineserve stores only the hostname and your reference for each server. No end-customer names or email addresses reach Lineserve.
+
+## What the module can and cannot do
+
+The API key you put into WHMCS can do what you could do yourself in the Lineserve client area, and no more:
+
+- order catalogue plans, paid from your credit
+- read the status and IP addresses of servers it ordered
+- reboot, start, stop, suspend, unsuspend and reset the password of those servers
+- cancel a server at the end of its billing period
+
+It cannot delete a server, change another account's servers, order without credit, or order specs outside the catalogue. See [Security](/lineserve-reseller/security).
+
+## Not in version 1
+
+Upgrades and downgrades, reinstalls, console access from your client area, reverse DNS, extra IPv4 addresses and usage graphs are not part of the module yet. For any of these, open a [support ticket](https://cloud.lineserve.net/submitticket.php).

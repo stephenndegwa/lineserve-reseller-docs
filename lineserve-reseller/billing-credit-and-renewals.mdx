@@ -1,0 +1,56 @@
+---
+title: "Billing, credit and renewals"
+description: "How Lineserve charges you: prepaid credit, reseller prices, renewals and what happens when credit runs short."
+---
+
+## Prepaid credit
+
+Every order through the API is paid from your **prepaid Lineserve credit**. There is no post-paid option: an order is refused with `insufficient_credit` if your credit doesn't cover it, and nothing is charged.
+
+If an order fails after it was paid, it is cancelled and its credit returned to your balance.
+
+Your balance is on the **Prepaid balance** card at the top of the Reseller API page, in your account currency.
+
+## Add funds
+
+Click **Add funds** on the Prepaid balance card, or **Add Funds** in the client area's top menu. Enter the amount, choose a payment method and click **Add Funds**, then pay the invoice that opens. The credit appears once the payment clears. The page shows the minimum and maximum deposit in your account currency.
+
+<Frame caption="Adding funds in the Lineserve client area">
+  <img src="/images/reseller/add-funds.png" alt="The Lineserve client area Add Funds page with an amount field, payment method selector and Add Funds button" />
+</Frame>
+
+<Check>
+Keep enough credit for at least a few days of orders plus the renewals coming up. An order refused for credit leaves your customer's service Pending in your WHMCS until you top up and press **Create** again.
+</Check>
+
+## Your prices
+
+You pay the Lineserve reseller price for each plan and billing cycle. Your discount is:
+
+| Your spend with Lineserve | Discount |
+|---|---|
+| From approval | 10% |
+| US$500 a month or more | 15% |
+| US$1,500 a month or more | 20% |
+
+The catalogue your WHMCS reads shows prices after your discount, in your account currency. You set your own retail prices in WHMCS.
+
+## Renewals
+
+Each server renews on its own billing cycle (monthly, quarterly, semi-annually or annually), counted from the day it was ordered. You can see the next due date in the **Lineserve next due** field on each service in WHMCS.
+
+Lineserve raises a renewal invoice for each server before it is due and **pays it from your prepaid credit automatically** when the invoice is created. If your credit doesn't cover the whole invoice, the credit you have is applied and the rest stays unpaid: add funds, then pay the remainder under **Billing > My Invoices**.
+
+If a renewal invoice is still unpaid **3 days** after its due date, Lineserve suspends that server. You can't lift the suspension from WHMCS; paying the invoice starts the server again. See [Suspend and cancel](/lineserve-reseller/suspend-and-cancel#suspensions-placed-by-lineserve).
+
+<Warning>
+Your customer paying you doesn't pay Lineserve. Keep enough credit for your renewals even when a customer is late with you, or suspend that customer in WHMCS.
+</Warning>
+
+## Stopping billing for a server
+
+Terminate the service in WHMCS. The module cancels it at the end of its billing period, so you aren't billed for it again. See [Suspend and cancel](/lineserve-reseller/suspend-and-cancel#terminate-cancel).
+
+## Spending limit
+
+Each account has a daily spending limit on API orders, US$500 by default, shown in your account currency on the **Daily spend limit** card. It protects you if a key leaks. See [Limits](/lineserve-reseller/limits).

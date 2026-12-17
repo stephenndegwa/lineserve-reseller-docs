@@ -1,0 +1,85 @@
+---
+title: "Install the module"
+description: "Download the Lineserve module for WHMCS, check it, and install it."
+---
+
+The Lineserve module is a standard WHMCS provisioning module. It is plain PHP with no ionCube encoding and nothing downloaded at install time, so you can read every line before you install it.
+
+## Requirements
+
+- WHMCS 8.x
+- PHP 8.1 or newer, with the `curl` and `json` extensions
+- The WHMCS cron running every **5 minutes**. The module uses it to fill in IP addresses once a build finishes.
+- Outbound HTTPS from your WHMCS server to `cloud.lineserve.net`
+
+## Download and check
+
+<Steps>
+  <Step title="Download the zip">
+    In the Lineserve client area, open **Services > Reseller API**, tab **1. Connect your WHMCS**. Click **Download module**. You get `lineserve-1.0.0.zip` (the version number may be higher).
+  </Step>
+  <Step title="Check the checksum">
+    The same tab shows the zip's SHA-256. Compare it with your copy before you install:
+
+    ```bash
+    sha256sum lineserve-1.0.0.zip
+    ```
+
+    If the two values differ, don't install the file. Download it again, and contact support if it still doesn't match.
+  </Step>
+</Steps>
+
+## Install
+
+<Steps>
+  <Step title="Upload and unzip">
+    Copy the zip to your WHMCS server and unzip it in the WHMCS root folder (the folder that holds `configuration.php`):
+
+    ```bash
+    cd /path/to/whmcs
+    unzip /path/to/lineserve-1.0.0.zip
+    ```
+
+    It adds one folder, `modules/servers/lineserve/`.
+  </Step>
+  <Step title="Check file ownership">
+    Make sure your web server user can read the new files, the same as your other WHMCS modules.
+  </Step>
+  <Step title="Nothing else to run">
+    The module creates its two database tables by itself the first time it runs. There is no installer and no addon to activate.
+  </Step>
+</Steps>
+
+Next: [add the server in WHMCS](/lineserve-reseller/add-server).
+
+## What is in the folder
+
+```
+modules/servers/lineserve/
+  lineserve.php          WHMCS module functions
+  whmcs.json             module metadata
+  hooks.php              cron sync and the checkout Windows check
+  lib/Client.php         signed HTTPS client
+  lib/Validate.php       input and response checks
+  lib/Store.php          the module's own two tables
+  templates/clientarea.tpl
+  README.md
+```
+
+The module stores one secret: your API key, which WHMCS keeps encrypted on the server entry.
+
+## Upgrade the module
+
+<Steps>
+  <Step title="Download and check the new version">
+    Download the new zip from the Connect tab and check its SHA-256 as above.
+  </Step>
+  <Step title="Unzip over the old one">
+    Unzip it in the WHMCS root. It replaces the files in `modules/servers/lineserve/`. Your server entry, products and service links are kept: they live in the WHMCS database, not in the module folder.
+  </Step>
+  <Step title="Test the connection">
+    Open your Lineserve server entry in WHMCS and click **Test Connection**.
+  </Step>
+</Steps>
+
+The API is versioned, so an older module keeps working after Lineserve releases a new one.

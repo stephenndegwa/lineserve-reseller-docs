@@ -1,0 +1,41 @@
+---
+title: "Limits"
+description: "The default limits on your reseller account, why they exist, and how to raise them."
+---
+
+Limits protect you. If your API key ever leaks, they cap how many servers someone could order on your credit and how fast.
+
+## Default limits
+
+| Limit | Default | Counted over |
+|---|---|---|
+| Active servers | 25 | At any time |
+| New servers | 10 | Last hour |
+| New servers | 30 | Last 24 hours |
+| Spend on new orders | US$500, shown in your account currency | Last 24 hours |
+| Power and password actions | 30 per server | Last hour |
+| Power and password actions | 300 per key | Last hour |
+| Active API keys | 5 | At any time |
+| Key changes in the client area | 10 | Last hour |
+
+The four summary cards on the Reseller API page show where you are against the first four.
+
+## What happens at a limit
+
+The request is refused with `limit_exceeded` (HTTP 429), and the answer says how long to wait. In WHMCS, the action shows that message; nothing is ordered or charged.
+
+<Warning>
+**Three forbidden calls in 10 minutes freeze the key** (for example a call from an address outside the allowlist, or a `read` key trying to order). A frozen key answers `key_frozen` to every call until Lineserve support unfreezes it. Going over a limit (`limit_exceeded`) does not freeze the key: wait for the time shown, or ask for a higher limit.
+</Warning>
+
+Calls that fail authentication are limited separately: 10 failed calls a minute from one IP address or for one key id block that address or key id for 15 minutes.
+
+## Raise a limit
+
+Limits are raised on request. Open a [support ticket](https://cloud.lineserve.net/submitticket.php) with:
+
+- which limit you want raised, and to what
+- why (for example, a migration of many customers, or steady growth)
+
+Plan ahead for a batch of orders such as a customer migration. Ask a few days before, not when an order is already refused.
+

@@ -1,0 +1,53 @@
+---
+title: "Add the server in WHMCS"
+description: "Create the WHMCS server entry that holds your Lineserve API key."
+---
+
+The server entry tells WHMCS where the Lineserve API is and which key to sign with. You need one server entry per Lineserve API key.
+
+## Add the server
+
+<Steps>
+  <Step title="Open the servers page">
+    In your WHMCS admin area, go to **System Settings > Servers** and click **Add New Server**.
+  </Step>
+  <Step title="Fill in the fields">
+    The **Connect your WHMCS** tab on the Lineserve Reseller API page shows the same values, each with a copy button.
+
+    | Field | Value |
+    |---|---|
+    | Name | `Lineserve` (any name you like) |
+    | Hostname | `cloud.lineserve.net` |
+    | Module | **Lineserve** |
+    | Username | your key id, `lsk_…` |
+    | Password | your secret, `lss_…` |
+    | Access Hash | `https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php` |
+    | Secure | ticked |
+
+    Leave the IP address and nameserver fields empty. Lineserve assigns IP addresses per server.
+  </Step>
+  <Step title="Test the connection">
+    Click **Test Connection**. The module reads your Lineserve account with the key. A green result means the key, secret, allowlist and clock are all fine.
+
+    If it fails, the error names the problem. See [Test Connection fails](/lineserve-reseller/troubleshooting#test-connection-fails).
+  </Step>
+  <Step title="Save and add it to a group">
+    Save the server. Then go to **Create New Group** on the same page, name it (for example `Lineserve`), and add the new server to it. Your products point at this group.
+  </Step>
+</Steps>
+
+<Frame caption="The Connect tab lists every value to copy">
+  <img src="/images/reseller/client-area-connect.png" alt="The Connect your WHMCS tab showing Hostname cloud.lineserve.net, Secure ticked, Username your key id, Password your secret, and the Access Hash endpoint, each with a copy button" />
+</Frame>
+
+<Note>
+The Access Hash holds the API endpoint. If you leave it empty, the module uses the Hostname. Keep the full endpoint in the Access Hash so the module always reaches the right address.
+</Note>
+
+## Changing the key later
+
+When you rotate a key, the old one stops working at once. Open this server entry, paste the new key id into **Username** and the new secret into **Password**, save, and click **Test Connection**. All your products and services keep working: they refer to the server, not to the key.
+
+## Clock
+
+Every request carries a timestamp, and Lineserve refuses requests more than 5 minutes away from the real time. Keep NTP (for example `chrony` or `systemd-timesyncd`) running on your WHMCS server.

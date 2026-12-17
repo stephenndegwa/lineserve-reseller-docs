@@ -1,0 +1,209 @@
+---
+title: "Authentication"
+description: "Sign every request with HMAC-SHA256. The secret never travels over the wire."
+---
+
+There is no bearer token. You sign each request with your secret, and Lineserve checks the signature. A captured request cannot be replayed or changed.
+
+## Your API key
+
+An API key has two parts. You create keys on the [reseller API page](https://cloud.lineserve.net/index.php?m=lineserve_reseller) in the client area. See [API keys](/lineserve-reseller/api-keys).
+
+| Part | Format | Example (fake) | Secret? |
+|---|---|---|---|
+| Key id | `lsk_` + 24 lowercase hex | `lsk_0123456789abcdef01234567` | No. It identifies the key. |
+| Secret | `lss_` + 64 lowercase hex | `lss_0123…cdef` (68 characters) | Yes. Shown once, when you create the key. |
+
+<Warning>
+Lineserve shows the secret once. Store it in a secret store or an environment variable, never in code or logs. If it leaks, revoke the key and create a new one.
+</Warning>
+
+Each key has a scope:
+
+- `read`: the GET endpoints only.
+- `full`: every endpoint, including ordering and actions.
+
+A `read` key that calls a POST endpoint gets `403 forbidden`.
+
+## Headers
+
+Send these four headers on every request:
+
+| Header | Value |
+|---|---|
+| `X-LS-Key` | Your key id. |
+| `X-LS-Timestamp` | The current time in Unix seconds, for example `1765929600`. |
+| `X-LS-Nonce` | 32 lowercase hex characters, random for each request. |
+| `X-LS-Signature` | The signature, 64 lowercase hex characters. |
+
+Every POST also needs `Idempotency-Key` and `Content-Type: application/json`. See [Idempotency](/lineserve-reseller/api/idempotency).
+
+## Building the signature
+
+<Steps>
+  <Step title="Take the path">
+    Use only the part from `/v1/` onwards, plus the query string exactly as you send it. For `https://cloud.lineserve.net/modules/addons/lineserve_reseller/api.php/v1/services?page=2` the path is `/v1/services?page=2`.
+  </Step>
+  <Step title="Hash the body">
+    Take the SHA-256 of the raw body bytes you will send, as lowercase hex. A GET has an empty body, so its hash is always `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+  </Step>
+  <Step title="Join five lines">
+    Join these with a single newline (`\n`) and no newline at the end:
+
+    ```text
+    METHOD
+    PATH
+    TIMESTAMP
+    NONCE
+    BODY_HASH
+    ```
+
+    `METHOD` is upper case. `TIMESTAMP` and `NONCE` are the same values you put in the headers.
+  </Step>
+  <Step title="Sign">
+    Compute HMAC-SHA256 of that string. The HMAC key is your **whole secret string, `lss_` prefix included**, as text. Send the result as lowercase hex in `X-LS-Signature`.
+  </Step>
+</Steps>
+
+In code:
+
+<CodeGroup>
+```php PHP
+function sign(string $secret, string $method, string $path, string $timestamp, string $nonce, string $body): string
+{
+    $toSign = strtoupper($method) . "\n" . $path . "\n" . $timestamp . "\n" . $nonce . "\n" . hash('sha256', $body);
+    return hash_hmac('sha256', $toSign, $secret);
+}
+```
+
+```python Python
+import hashlib, hmac
+
+def sign(secret, method, path, timestamp, nonce, body):  # body is bytes
+    to_sign = "\n".join([method.upper(), path, timestamp, nonce, hashlib.sha256(body).hexdigest()])
+    return hmac.new(secret.encode(), to_sign.encode(), hashlib.sha256).hexdigest()
+```
+
+```javascript Node.js
+import { createHash, createHmac } from "node:crypto";
+
+function sign(secret, method, path, timestamp, nonce, body) {
+  const bodyHash = createHash("sha256").update(body).digest("hex");
+  const toSign = [method.toUpperCase(), path, timestamp, nonce, bodyHash].join("\n");
+  return createHmac("sha256", secret).update(toSign).digest("hex");
+}
+```
+
+```bash bash
+sign() {  # sign SECRET METHOD PATH TIMESTAMP NONCE BODY
+  local body_hash
+  body_hash=$(printf '%s' "$6" | openssl dgst -sha256 -r | cut -d' ' -f1)
+  printf '%s\n%s\n%s\n%s\n%s' "$2" "$3" "$4" "$5" "$body_hash" \
+    | openssl dgst -sha256 -mac HMAC -macopt "key:$1" -r | cut -d' ' -f1
+}
+```
+</CodeGroup>
+
+<Check>
+Encode the JSON body once, sign those bytes, and send the same bytes. If your HTTP library re-encodes the body after you sign it (adds spaces, reorders keys, escapes slashes), the hashes no longer match and you get `401 auth_failed`.
+</Check>
+
+## Test vectors
+
+Check your signing code against these before you call the API. They use a fake secret:
+
+```text
+lss_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+### Vector 1: POST with a body
+
+| Input | Value |
+|---|---|
+| Method | `POST` |
+| Path | `/v1/services` |
+| Timestamp | `1765929600` |
+| Nonce | `00112233445566778899aabbccddeeff` |
+| Body | `{"plan_id":"vps-2g","location":"NBO2","os_id":"ubuntu-24.04","cycle":"monthly","hostname":"web1.example.com","reference":"1042"}` |
+
+The body is exactly that string: no spaces, no trailing newline. (The values are only signing input; `vps-2g` is not a real plan.)
+
+Body hash:
+
+```text
+77a118fd614ee1f05e920653e1279c590c17bc0ce6e75353c34bdefe67092b7e
+```
+
+String to sign (five lines):
+
+```text
+POST
+/v1/services
+1765929600
+00112233445566778899aabbccddeeff
+77a118fd614ee1f05e920653e1279c590c17bc0ce6e75353c34bdefe67092b7e
+```
+
+Expected signature:
+
+```text
+56ea9117de5259bc193f3d421e2c8a7d564c667007866076cc41dbd55e52a9de
+```
+
+### Vector 2: GET with a query string
+
+| Input | Value |
+|---|---|
+| Method | `GET` |
+| Path | `/v1/services?page=2` |
+| Timestamp | `1765929600` |
+| Nonce | `ffeeddccbbaa99887766554433221100` |
+| Body | empty |
+
+String to sign:
+
+```text
+GET
+/v1/services?page=2
+1765929600
+ffeeddccbbaa99887766554433221100
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+```
+
+Expected signature:
+
+```text
+69cfb33e26f2cc3e7f0799e3b618942013fa1c80e378a8ea5e3aa6913ef2d305
+```
+
+Every [code sample](/lineserve-reseller/api/samples/php) has a `--self-test` option that checks both vectors without calling the API.
+
+## Timestamp and nonce
+
+- The timestamp must be within **300 seconds** of Lineserve's clock, or you get `401 stale_timestamp`. Keep your server's clock in sync with NTP.
+- Each nonce is accepted **once** per key. Lineserve remembers nonces for 10 minutes; together with the 300-second window, an old request can never be replayed. Reusing a nonce gets `401 replay`.
+- Make a new nonce for every request, including retries. Use a secure random source (16 random bytes as hex).
+
+## IP allowlist
+
+You can limit a key to a list of addresses or prefixes, for example your billing server's address. A request from any other address gets `403 forbidden`. We strongly recommend an allowlist for every `full` key.
+
+<Note>
+A `403 forbidden` counts as a refusal. Three refusals within 10 minutes freeze the key. See [Rate limits](/lineserve-reseller/api/rate-limits#frozen-keys).
+</Note>
+
+## Failed authentication
+
+Ten authentication failures in one minute, from one address or for one key id, block that address or key for **15 minutes**. While blocked, every request gets `429 limit_exceeded` with a `Retry-After` header, even a correctly signed one.
+
+A server that keeps sending a wrong or revoked secret will block itself. Stop retrying on `401` and fix the key instead.
+
+## Checklist when you get `401 auth_failed`
+
+- The key id and secret belong together, and the key is not revoked.
+- The HMAC key is the whole secret, starting `lss_`.
+- The path in the signature starts at `/v1/` and includes the query string exactly as sent.
+- The body you hashed is byte-for-byte the body you sent.
+- `METHOD` is upper case, and the five lines are joined with `\n` (not `\r\n`), with no trailing newline.
+- The signature and nonce are lowercase hex.
+- Your code passes both test vectors above.

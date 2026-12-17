@@ -1,0 +1,75 @@
+---
+title: "Idempotency"
+description: "Retry a POST safely. One Idempotency-Key never orders or cancels twice."
+---
+
+A network can fail after Lineserve has acted but before you get the answer. If you then send the order again, you could pay for two servers. The `Idempotency-Key` header prevents that.
+
+## The rule
+
+Every `POST` must carry an `Idempotency-Key` header:
+
+- 8 to 64 characters from `A-Z a-z 0-9 _ -`.
+- A missing or malformed key gets `400 invalid_request`, and nothing happens.
+- Keys belong to one API key. Two API keys can use the same value without clashing.
+- Use a **new** key for each new request. Use the **same** key only to retry the same request.
+
+Good keys are a random value (`idem-` + 32 hex characters), or something built from your own order, such as `order-1042-create-1`. Store the key with your order **before** you send the request, so a crash can't lose it.
+
+## What happens when you send a key again
+
+Lineserve compares the method, the path and the body with the first request that used the key.
+
+| Situation (within 24 hours) | Result |
+|---|---|
+| Same key, same request, first one finished | The first response again: same HTTP status, same body. Nothing runs twice. For a create, that includes the same `password`. |
+| Same key, same request, first one still running | `409 idempotency_conflict`. Wait a few seconds, then read the service instead. |
+| Same key, different method, path or body | `409 idempotency_conflict`. Nothing happens. |
+| Key not seen in the last 24 hours | Treated as a new request. |
+
+<Warning>
+Errors are replayed too. If the first attempt got `400 invalid_request` or `402 insufficient_credit`, sending the same key again returns that same error, even after you fix the input or top up. **After a 4xx, retry with a new key.**
+</Warning>
+
+## Which responses are kept
+
+| First response | Key after that |
+|---|---|
+| `200` | Kept for 24 hours. A retry gets the same success. |
+| `400`, `402`, `403`, `404`, `409` | Kept for 24 hours. A retry gets the same error. Use a new key. |
+| `429 limit_exceeded` | Released. Wait for `Retry-After`, then retry with the **same** key. |
+| `5xx` before anything happened | Released. Retry with the **same** key. |
+| `5xx` after something may have happened | Locked for 24 hours. A retry gets `409 idempotency_conflict`. See below. |
+| Network error, no response | Unknown. Retry with the **same** key. |
+
+Errors that happen before Lineserve reads the key (bad signature, read-only key, unknown path) do not touch it.
+
+## When a create ends in 409 idempotency_conflict
+
+A `409 idempotency_conflict` on a retry with the same body means one of two things:
+
+- The first request is still running. This takes seconds at most.
+- The first request failed after the order was placed. Lineserve has been alerted and checks it by hand. The key stays locked so that a retry can't order a second server.
+
+In both cases, do not order again with a new key straight away. Find out what happened first:
+
+1. Call `GET /v1/services` and look for a service with your `reference` (newest services come first).
+2. If you find it, use it. The password from a failed request may be lost; use the `reset_password` action to get a new one once the service is active.
+3. If there is no such service after a minute, the order did not go through. Send it again with a new key.
+
+<Check>
+Always send a `reference` on create, such as your own order or service id. It is the easiest way to match a Lineserve service to your records after an uncertain failure.
+</Check>
+
+## Retry recipe
+
+```text
+send POST with key K
+├─ 200                      → done
+├─ network error, 5xx       → retry with K (back off: 2 s, 4 s, 8 s …)
+├─ 429                      → wait Retry-After seconds, retry with K
+├─ 409 idempotency_conflict → stop; look the service up by reference
+└─ other 4xx                → fix the cause; send again with a NEW key
+```
+
+Actions (`POST /v1/services/{id}/actions`) follow the same rules. A replayed `reset_password` returns the same new password as the first response.
